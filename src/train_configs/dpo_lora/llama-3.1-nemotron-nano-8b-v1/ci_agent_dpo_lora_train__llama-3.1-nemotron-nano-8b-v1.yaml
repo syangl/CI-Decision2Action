@@ -1,0 +1,64 @@
+## model
+model_name_or_path: data/llama_factory/exports/llama-3.1-nemotron-nano-8b-v1_lora_sft_merged
+ref_model: data/llama_factory/exports/llama-3.1-nemotron-nano-8b-v1_lora_sft_merged
+resume_from_checkpoint: null
+trust_remote_code: true
+flash_attn: auto
+
+## method
+stage: dpo
+do_train: true
+finetuning_type: lora
+create_new_adapter: true
+
+lora_rank: 16
+# lora_alpha: 32
+lora_target: all
+use_unsloth: false  ### 
+
+pref_beta: 0.1
+pref_loss: sigmoid
+pref_ftx: 0.0
+dpo_label_smoothing: 0.0
+
+## dataset
+dataset: ci_agent_dpo_train
+dataset_dir: data/llama_factory/dpo_dataset/
+template: llama3
+cutoff_len: 2048
+overwrite_cache: true
+preprocessing_num_workers: 16
+dataloader_num_workers: 4
+train_on_prompt: false
+packing: false
+
+
+## output
+output_dir: data/llama_factory/lf_model/llama-3.1-nemotron-nano-8b-v1_lora_dpo
+logging_steps: 30
+## For checkpoints
+save_steps: 375
+save_total_limit: 5
+save_only_model: true
+# save_strategy: "no"
+plot_loss: true
+overwrite_output_dir: true
+report_to: none
+
+## train
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 1
+learning_rate: 5.0e-6
+num_train_epochs: 3.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.01
+bf16: true
+gradient_checkpointing: false
+optim: adamw_torch_fused
+enable_liger_kernel: false ###
+ddp_timeout: 180000000
+
+## eval
+val_size: 0.0
+eval_strategy: "no"

@@ -1,0 +1,57 @@
+## model
+model_name_or_path: model/qwen3.5-9b
+resume_from_checkpoint: null
+trust_remote_code: true
+flash_attn: auto
+
+## method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16
+# lora_alpha: 32
+lora_target: all
+use_unsloth: true  ### 
+
+## dataset
+dataset: ci_agent_sft_train
+eval_dataset: ci_agent_sft_eval
+dataset_dir: data/llama_factory/sft_dataset/
+template: qwen3_5_nothink
+cutoff_len: 2048
+overwrite_cache: true
+preprocessing_num_workers: 16
+dataloader_num_workers: 4
+packing: false
+
+## output
+output_dir: data/llama_factory/lf_model/qwen3.5-9b_lora_sft
+logging_steps: 30
+## For checkpoints
+# save_steps: 300
+# save_total_limit: 1
+# save_only_model: true
+save_strategy: "no"
+plot_loss: true
+overwrite_output_dir: true
+report_to: none
+
+## train
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 1
+learning_rate: 1.0e-4
+num_train_epochs: 3.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.01
+bf16: true
+gradient_checkpointing: false ###
+optim: adamw_torch_fused ###
+enable_liger_kernel: true ###
+ddp_timeout: 180000000
+
+## eval
+val_size: 0.0
+per_device_eval_batch_size: 8
+eval_strategy: steps
+eval_steps: 150

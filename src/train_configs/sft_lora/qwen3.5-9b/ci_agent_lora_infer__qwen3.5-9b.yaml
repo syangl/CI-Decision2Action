@@ -1,0 +1,13 @@
+## model
+model_name_or_path: model/qwen3.5-9b
+adapter_name_or_path: data/llama_factory/lf_model/qwen3.5-9b_lora_sft/
+template: qwen3_5_nothink
+trust_remote_code: true
+flash_attn: auto
+enable_thinking: false
+
+## method
+finetuning_type: lora
+
+## infer
+infer_backend: huggingface

@@ -1,0 +1,13 @@
+## model
+model_name_or_path: data/llama_factory/exports/gemma-3n-e4b-it_lora_sft_merged
+adapter_name_or_path: data/llama_factory/lf_model/gemma-3n-e4b-it_lora_dpo/
+template: gemma3n
+trust_remote_code: true
+flash_attn: auto
+enable_thinking: false
+
+## method
+finetuning_type: lora
+
+## infer
+infer_backend: huggingface
