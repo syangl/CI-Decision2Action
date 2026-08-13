@@ -8,7 +8,10 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG_PATH = SRC_ROOT / "train_configs" / "ci_agent_lora_train.yaml"
+DEFAULT_CONFIG_PATH = (
+    SRC_ROOT / "train_configs" / "sft_lora" / "qwen3.5-9b"
+    / "contextual_privacy_lora_train__qwen3.5-9b.yaml"
+)
 DEFAULT_OUTPUT_PATH = Path(__file__).resolve().parent / "train_val_loss.pdf"
 DEFAULT_GROUP_OUTPUT_PATH = Path(__file__).resolve().parent / "train_val_loss_group.pdf"
 DEFAULT_MODEL_OUTPUT_DIR = "data/exp_test_res/plot_reports/training_loss"

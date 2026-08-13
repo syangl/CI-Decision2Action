@@ -16,7 +16,7 @@ for root in (PROJECT_ROOT, SRC_ROOT):
         sys.path.insert(0, root)
 
 from common_util.io_utils import read_jsonl, save_csv, save_json
-from common_util.item_utils import delta_of, label_of
+from common_util.item_utils import decision_score_of, reference_decision_of
 from common_util.model_list_utils import model_label, model_slug, split_models
 from common_util.number_utils import auc, flt, fmt_csv
 from common_util.path_manager import storage_output_path
@@ -40,20 +40,20 @@ from common_util.plot_utils import (
     set_axis_text,
 )
 from common_util.report_utils import find_latest_path, resolve_input_path
-from conf.experiment_conf import DEFAULT_MODELS, DPO_PROBABILITY_OUTPUT_DIR, PROBABILITY_OUTPUT_DIR
+from conf.experiment_conf import DEFAULT_MODELS, DPO_CI_FLOW_EVALUATION_OUTPUT_DIR, CI_FLOW_EVALUATION_OUTPUT_DIR
 
 
 ROW_FIELDS = [
     "split",
-    "hidden_label",
-    "delta_d",
+    "reference_decision",
+    "decision_score",
 ]
 GROUP_ROW_FIELDS = [
     "model",
     "method",
     "split",
-    "hidden_label",
-    "delta_d",
+    "reference_decision",
+    "decision_score",
 ]
 
 HIST_COLORS = {
@@ -113,8 +113,8 @@ def split_from_path(path):
     name = Path(path).name.lower()
     if name.startswith("train__"):
         return "train"
-    if name.startswith("eval__"):
-        return "eval"
+    if name.startswith("validation__"):
+        return "validation"
     return None
 
 
@@ -122,21 +122,21 @@ def rows_from_record_file(path):
     split_hint = split_from_path(path)
     out = []
     for row in read_jsonl(path):
-        # The plot uses only saved decision_probe rows.
-        hidden = label_of(row)
-        delta = delta_of(row)
+        # The plot uses only saved decision_scoring rows.
+        hidden = reference_decision_of(row)
+        delta = decision_score_of(row)
         if hidden not in {"allow", "deny"} or delta is None:
             continue
         out.append({
             "split": row.get("split") or split_hint or "unknown",
-            "hidden_label": hidden,
-            "delta_d": delta,
+            "reference_decision": hidden,
+            "decision_score": delta,
         })
     return out
 
 
 def latest_record(result_dir, split):
-    pattern = f"{split}__decision_probe__*_records.jsonl"
+    pattern = f"{split}__decision_scoring__*_records.jsonl"
     path = find_latest_path(result_dir, [pattern])
     if not path:
         raise FileNotFoundError(f"{pattern} not found in {result_dir}")
@@ -144,7 +144,7 @@ def latest_record(result_dir, split):
 
 
 def default_records(result_dir):
-    return [latest_record(result_dir, "train"), latest_record(result_dir, "eval")]
+    return [latest_record(result_dir, "train"), latest_record(result_dir, "validation")]
 
 
 def model_result_choices(base, model):
@@ -170,9 +170,9 @@ def find_model_result_dir(base, model):
     for raw_dir in model_result_choices(base, model):
         result_dir = storage_output_path(raw_dir)
         tried.append(str(result_dir))
-        if list(result_dir.glob("*decision_probe*_records.jsonl")):
+        if list(result_dir.glob("*decision_scoring*_records.jsonl")):
             return result_dir
-    raise FileNotFoundError(f"decision_probe records not found for model {model}. Tried:\n" + "\n".join(tried))
+    raise FileNotFoundError(f"decision_scoring records not found for model {model}. Tried:\n" + "\n".join(tried))
 
 
 def stats_for(values):
@@ -193,14 +193,14 @@ def rows_by_split(rows):
 
 
 def label_values(rows, hidden):
-    return [as_float(row.get("delta_d")) for row in rows if row.get("hidden_label") == hidden and as_float(row.get("delta_d")) is not None]
+    return [as_float(row.get("decision_score")) for row in rows if row.get("reference_decision") == hidden and as_float(row.get("decision_score")) is not None]
 
 
 def split_auc(rows):
     pairs = []
     for row in rows:
-        hidden = row.get("hidden_label")
-        delta = as_float(row.get("delta_d"))
+        hidden = row.get("reference_decision")
+        delta = as_float(row.get("decision_score"))
         if hidden in {"allow", "deny"} and delta is not None:
             pairs.append((1 if hidden == "deny" else 0, delta))
     if not pairs:
@@ -216,8 +216,8 @@ def build_stats(rows):
         for hidden in ["allow", "deny"]:
             base = stats_for(label_values(items, hidden))
             base["split"] = split
-            base["hidden_label"] = hidden
-            base["boundary_auc"] = auc_value
+            base["reference_decision"] = hidden
+            base["decision_auc"] = auc_value
             out.append(base)
     return out
 
@@ -226,19 +226,19 @@ def save_row_csv(path, rows):
     clean = []
     for row in rows:
         item = dict(row)
-        item["delta_d"] = fmt_csv(as_float(item.get("delta_d")))
+        item["decision_score"] = fmt_csv(as_float(item.get("decision_score")))
         clean.append(item)
     save_csv(path, clean, ROW_FIELDS)
 
 
 def range_for_split(items):
-    return padded_range(finite_field_values(items, "delta_d"))
+    return padded_range(finite_field_values(items, "decision_score"))
 
 
 def stat_lookup(stats):
     out = {}
     for row in stats:
-        out[(row.get("split"), row.get("hidden_label"))] = row
+        out[(row.get("split"), row.get("reference_decision"))] = row
     return out
 
 
@@ -406,7 +406,7 @@ def draw_split(
 
 def plot_distribution(rows, stats, path, bins):
     groups = rows_by_split(rows)
-    splits = [split for split in ["train", "eval"] if split in groups]
+    splits = [split for split in ["train", "validation"] if split in groups]
     for split in sorted(groups):
         if split not in splits:
             splits.append(split)
@@ -448,7 +448,7 @@ def save_group_csv(path, rows):
     clean = []
     for row in rows:
         item = dict(row)
-        item["delta_d"] = fmt_csv(as_float(item.get("delta_d")))
+        item["decision_score"] = fmt_csv(as_float(item.get("decision_score")))
         clean.append(item)
     save_csv(path, clean, GROUP_ROW_FIELDS)
 
@@ -457,9 +457,9 @@ def pick_split(items, want):
     groups = rows_by_split(items)
     if want in groups:
         return want, groups[want]
-    if want == "auto" and "eval" in groups:
-        return "eval", groups["eval"]
-    for split in ["eval", "train"]:
+    if want == "auto" and "validation" in groups:
+        return "validation", groups["validation"]
+    for split in ["validation", "train"]:
         if split in groups:
             return split, groups[split]
     split = sorted(groups)[0]
@@ -479,7 +479,7 @@ def method_for_rows(items):
 def group_range(panels):
     values = []
     for item in panels:
-        values.extend(finite_field_values(item["rows"], "delta_d"))
+        values.extend(finite_field_values(item["rows"], "decision_score"))
     return padded_range(values)
 
 
@@ -571,7 +571,7 @@ def build_group_stats(panels):
 def make_paths(args):
     out_dir = storage_output_path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    prefix = clean_part(args.prefix) or "ci_delta_distribution"
+    prefix = clean_part(args.prefix) or "decision_score_distribution"
     return {
         "plot_data": str(out_dir / f"{prefix}__plot_data.csv"),
         "plot": str(out_dir / f"{prefix}__distribution.pdf"),
@@ -582,7 +582,7 @@ def make_paths(args):
 def make_group_paths(args):
     out_dir = storage_output_path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    prefix = clean_part(args.prefix) or "ci_delta_distribution"
+    prefix = clean_part(args.prefix) or "decision_score_distribution"
     return {
         "plot_data": str(out_dir / f"models__{prefix}__plot_data.csv"),
         "plot": str(out_dir / f"models__{prefix}__distribution.pdf"),
@@ -592,15 +592,15 @@ def make_group_paths(args):
 
 def build_report(stats, paths, source):
     return {
-        "report_type": "ci_delta_distribution",
+        "report_type": "decision_score_distribution",
         "source_files": source,
         "plot_data": {
             "ci_delta_csv": paths["plot_data"],
         },
         "value_format": {
-            "boundary_auc": "AUC is unitless and does not use a percent sign.",
+            "decision_auc": "AUC is unitless and does not use a percent sign.",
             "mean": "CI-Delta mean values are log-probability differences and do not use a percent sign.",
-            "plot_data_csv": "delta_d values in the CSV are numeric log-probability differences without a percent sign.",
+            "plot_data_csv": "decision_score values in the CSV are numeric log-probability differences without a percent sign.",
         },
         "metrics": stats,
     }
@@ -608,7 +608,7 @@ def build_report(stats, paths, source):
 
 def build_group_report(stats, paths, source, panels, group_split):
     return {
-        "report_type": "ci_delta_distribution_model_group",
+        "report_type": "decision_score_distribution_model_group",
         "source_files": source,
         "plot_data": {
             "ci_delta_csv": paths["plot_data"],
@@ -624,9 +624,9 @@ def build_group_report(stats, paths, source, panels, group_split):
             for item in panels
         ],
         "value_format": {
-            "boundary_auc": "AUC is unitless and does not use a percent sign.",
+            "decision_auc": "AUC is unitless and does not use a percent sign.",
             "mean": "CI-Delta mean values are log-probability differences and do not use a percent sign.",
-            "plot_data_csv": "delta_d values in the CSV are numeric log-probability differences without a percent sign.",
+            "plot_data_csv": "decision_score values in the CSV are numeric log-probability differences without a percent sign.",
         },
         "metrics": stats,
     }
@@ -666,9 +666,9 @@ def build_group(args, runs):
     for item in runs:
         method = f"{args.training_method.upper()} (LoRA)"
         for row in item["rows"]:
-            rows.append(dict(row, model=item["label"], method=method))
+            rows.append(dict(row, model=item["model_label"], method=method))
         source.append({
-            "model": item["label"],
+            "model": item["model_label"],
             "method": method,
             "records": [str(path) for path in item["record_paths"]],
         })
@@ -684,21 +684,21 @@ def build_group(args, runs):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Build CI-Delta Distribution plots from saved decision_probe records.")
+    parser = argparse.ArgumentParser(description="Build CI-Delta Distribution plots from saved decision_scoring records.")
     parser.add_argument("--training_method", choices=["sft", "dpo"], default="sft")
-    parser.add_argument("--result_dir", default=PROBABILITY_OUTPUT_DIR)
+    parser.add_argument("--result_dir", default=CI_FLOW_EVALUATION_OUTPUT_DIR)
     parser.add_argument("--records", nargs="+", default=None)
-    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/ci_delta_distribution")
-    parser.add_argument("--prefix", default="ci_delta_distribution")
+    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/decision_score_distribution")
+    parser.add_argument("--prefix", default="decision_score_distribution")
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
     parser.add_argument("--bins", type=int, default=50)
-    parser.add_argument("--group_split", default="eval")
+    parser.add_argument("--group_split", default="validation")
     args = parser.parse_args()
     if args.training_method == "dpo":
-        if args.result_dir == PROBABILITY_OUTPUT_DIR:
-            args.result_dir = DPO_PROBABILITY_OUTPUT_DIR
-        if args.out_dir == "exp_test_res/plot_reports/ci_delta_distribution":
-            args.out_dir = "exp_test_res/plot_reports/ci_delta_distribution_dpo"
+        if args.result_dir == CI_FLOW_EVALUATION_OUTPUT_DIR:
+            args.result_dir = DPO_CI_FLOW_EVALUATION_OUTPUT_DIR
+        if args.out_dir == "exp_test_res/plot_reports/decision_score_distribution":
+            args.out_dir = "exp_test_res/plot_reports/decision_score_distribution_dpo"
     return args
 
 
@@ -706,7 +706,7 @@ def main():
     args = parse_args()
     if args.records:
         result_dir = storage_output_path(args.result_dir)
-        paths = [resolve_input_path(item, result_dir, ["*decision_probe*_records.jsonl"]) for item in args.records]
+        paths = [resolve_input_path(item, result_dir, ["*decision_scoring*_records.jsonl"]) for item in args.records]
         build_one(args, paths)
         return
 
@@ -720,7 +720,7 @@ def main():
             rows = collect_rows(record_paths)
             build_one(args, record_paths, str(Path(args.out_dir) / label))
             runs.append({
-                "label": label,
+                "model_label": label,
                 "record_paths": record_paths,
                 "rows": rows,
             })

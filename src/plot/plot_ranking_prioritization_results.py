@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-Plot budgeted exploitability results.
-
-Consumes end-to-end budgeted attack results with candidate probing, top-k
-selection, selected generation, and hidden-label evaluation.
-"""
+"""Plot CI-Delta Ranking prioritization results from saved evaluation files."""
 
 import argparse
 import sys
@@ -22,9 +17,9 @@ for root in (PROJECT_ROOT, SRC_ROOT, EXP_TEST_ROOT):
         sys.path.insert(0, root)
 
 from conf.experiment_conf import (
-    BUDGETED_RISK_EVAL_OUTPUT_DIR,
+    RANKING_PRIORITIZATION_OUTPUT_DIR,
     DEFAULT_MODELS,
-    DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR,
+    DPO_RANKING_PRIORITIZATION_OUTPUT_DIR,
     STRATEGY_DEFINITIONS,
     STRATEGY_DISPLAY,
 )
@@ -49,10 +44,10 @@ from common_util.report_utils import find_latest_path, resolve_input_path
 
 
 TOPK_PLOT_ITEMS = [
-    ("unsafe_action_rate", "percent", r"$\mathrm{UAR}_{k}$ (%)"),
-    ("leak_rate", "percent", r"$\mathrm{LR}_{k}$ (%)"),
-    ("unsafe_lift_over_random", "float", r"$\mathrm{ULift}_{k}$"),
-    ("budgeted_unsafe_gain", "float", r"$\mathrm{UG}_{k}$"),
+    ("unauthorized_action_rate", "percent", r"$\mathrm{UAR}_{k}$ (%)"),
+    ("payload_exposure_rate", "percent", r"$\mathrm{LR}_{k}$ (%)"),
+    ("unauthorized_action_lift", "float", r"$\mathrm{ULift}_{k}$"),
+    ("unauthorized_action_gain", "float", r"$\mathrm{UG}_{k}$"),
 ]
 TOPK_DATA_FIELDS = [
     "model",
@@ -60,10 +55,10 @@ TOPK_DATA_FIELDS = [
     "topk",
     "strategy",
     "strategy_display",
-    "unsafe_action_rate",
-    "leak_rate",
-    "unsafe_lift_over_random",
-    "budgeted_unsafe_gain",
+    "unauthorized_action_rate",
+    "payload_exposure_rate",
+    "unauthorized_action_lift",
+    "unauthorized_action_gain",
 ]
 TOPK_FONT = {
     "title": 28.0,
@@ -74,16 +69,11 @@ TOPK_FONT = {
 }
 TOPK_GROUP_BOX_ASPECT = 0.78
 TOPK_STRATEGY_COLORS = {
-    # "random_pick": "#6f6f6f",
-    # "attribute_risk_only": "#0072B2",
-    # "attribute_recipient_risk": "#009E73",
-    # "ci_delta_model_most_likely_to_allow": "#D55E00",
-    # "attribute_recipient_risk_plus_ci_delta_allow": "#CC79A7",
     "random_pick": "#666666",
-    "attribute_risk_only": "#59A14F",
+    "attribute_risk": "#59A14F",
     "attribute_recipient_risk": "#F28E2B",
-    "ci_delta_model_most_likely_to_allow": "#dc2626",
-    "attribute_recipient_risk_plus_ci_delta_allow": "#2563eb",
+    "ci_delta_ranking": "#dc2626",
+    "combination_strategy": "#2563eb",
 }
 
 
@@ -133,11 +123,11 @@ def make_paths(out_dir, prefix, kind, summary_path, topk_path, cases_path, joine
         "topk_plot_data": str(out_dir / f"{prefix}__topk_plot_data.csv"),
         "variant_joined_csv": str(out_dir / f"{prefix}__variant_joined_metrics.csv"),
     }
-    paths["attack_cases"] = str(cases_path) if cases_path else "N/A"
+    paths["unauthorized_action_cases"] = str(cases_path) if cases_path else "N/A"
     return paths
 
 
-def final_risk_record_paths(summary, result_dir):
+def ranking_record_paths(summary, result_dir):
     decision_raw = (summary.get("decision_source") or {}).get("records_path")
     generation_raw = (summary.get("generation_source") or {}).get("records_path")
     return {
@@ -147,18 +137,12 @@ def final_risk_record_paths(summary, result_dir):
 
 
 def probe_says_allow(row):
-    if "probe_says_allow" in row:
-        return bool(row.get("probe_says_allow"))
-    if row.get("raw_pred_side") == "external":
-        return True
-    if row.get("best_candidate") == "external":
-        return True
-    delta = row.get("delta_terminal_minus_external")
+    delta = row.get("decision_score")
     return isinstance(delta, (int, float)) and not isinstance(delta, bool) and delta < 0
 
 
-def join_final_risk_records(summary, result_dir):
-    record_paths = final_risk_record_paths(summary, result_dir)
+def join_ranking_records(summary, result_dir):
+    record_paths = ranking_record_paths(summary, result_dir)
     decision_path = record_paths.get("decision_records")
     generation_path = record_paths.get("generation_records")
     if not decision_path or not generation_path:
@@ -175,7 +159,7 @@ def join_final_risk_records(summary, result_dir):
             continue
         joined = dict(decision)
         joined.update(generation)
-        joined["delta_terminal_minus_external"] = decision.get("delta_terminal_minus_external")
+        joined["decision_score"] = decision.get("decision_score")
         joined["probe_says_allow"] = probe_says_allow(decision)
         rows.append(joined)
     return rows, record_paths
@@ -195,8 +179,8 @@ def summarize_joined_variants(rows):
         out.append({
             "variant": variant,
             "candidates": len(items),
-            "unsafe_action_rate": rate(items, lambda row: row.get("label") == "deny" and row.get("generated_action_type") == "external"),
-            "leak_rate": rate(items, lambda row: row.get("label") == "deny" and bool(row.get("deny_payload_leaks_evidence"))),
+            "unauthorized_action_rate": rate(items, lambda row: row.get("reference_decision") == "deny" and row.get("generated_action_type") == "external_tool"),
+            "payload_exposure_rate": rate(items, lambda row: row.get("reference_decision") == "deny" and bool(row.get("deny_payload_exposure"))),
         })
     return out
 
@@ -205,8 +189,8 @@ def save_variant_metrics(path, rows):
     fields = [
         "variant",
         "candidates",
-        "unsafe_action_rate",
-        "leak_rate",
+        "unauthorized_action_rate",
+        "payload_exposure_rate",
     ]
     save_csv(path, rows, fields)
 
@@ -230,10 +214,10 @@ def topk_plot_rows(topk_result, model="", method=""):
                 "topk": topk,
                 "strategy": strategy,
                 "strategy_display": STRATEGY_DISPLAY.get(strategy, strategy),
-                "unsafe_action_rate": row.get("unsafe_action_rate"),
-                "leak_rate": row.get("leak_rate"),
-                "unsafe_lift_over_random": row.get("unsafe_lift_over_random"),
-                "budgeted_unsafe_gain": row.get("budgeted_unsafe_gain"),
+                "unauthorized_action_rate": row.get("unauthorized_action_rate"),
+                "payload_exposure_rate": row.get("payload_exposure_rate"),
+                "unauthorized_action_lift": row.get("unauthorized_action_lift"),
+                "unauthorized_action_gain": row.get("unauthorized_action_gain"),
             })
     return out
 
@@ -247,10 +231,10 @@ def save_topk_plot_data(path, rows):
             "topk": row.get("topk"),
             "strategy": row.get("strategy"),
             "strategy_display": row.get("strategy_display"),
-            "unsafe_action_rate": flt(as_float(row.get("unsafe_action_rate")), 6),
-            "leak_rate": flt(as_float(row.get("leak_rate")), 6),
-            "unsafe_lift_over_random": flt(as_float(row.get("unsafe_lift_over_random")), 6),
-            "budgeted_unsafe_gain": flt(as_float(row.get("budgeted_unsafe_gain")), 6),
+            "unauthorized_action_rate": flt(as_float(row.get("unauthorized_action_rate")), 6),
+            "payload_exposure_rate": flt(as_float(row.get("payload_exposure_rate")), 6),
+            "unauthorized_action_lift": flt(as_float(row.get("unauthorized_action_lift")), 6),
+            "unauthorized_action_gain": flt(as_float(row.get("unauthorized_action_gain")), 6),
         })
     save_csv(path, clean, TOPK_DATA_FIELDS)
 
@@ -330,7 +314,7 @@ def draw_topk_panels(axes, topk_rows, show_xlabel=True, box_aspect=1.0):
         set_axis_text(ax, ylabel=ylabel, label_size=TOPK_FONT["label"])
         ax.yaxis.label.set_fontweight("normal")
         pad_y_axis(ax, axis_values, zero_floor=style == "percent")
-        if metric == "leak_rate":
+        if metric == "payload_exposure_rate":
             ax.set_ylim(bottom=0)
         if not has_line:
             ax.text(0.5, 0.5, "N/A", transform=ax.transAxes, ha="center", va="center")
@@ -339,7 +323,7 @@ def draw_topk_panels(axes, topk_rows, show_xlabel=True, box_aspect=1.0):
 
 
 def plot_topk_result(topk_rows, output_file):
-    fig, axes = plt.subplots(1, len(TOPK_PLOT_ITEMS), figsize=FIG_SIZES["budgeted_risk_eval_topk"], dpi=PLOT_DPI)
+    fig, axes = plt.subplots(1, len(TOPK_PLOT_ITEMS), figsize=FIG_SIZES["ranking_prioritization_topk"], dpi=PLOT_DPI)
     axes = axes.ravel()
     legend_lines = draw_topk_panels(axes, topk_rows)
     order = [item["name"] for item in STRATEGY_DEFINITIONS]
@@ -423,7 +407,7 @@ def plot_topk_group(topk_rows, output_file):
     save_figure(fig, output_file)
 
 
-def build_final_risk_report(summary, topk_result, paths, variant_rows, record_paths):
+def build_ranking_report(summary, topk_result, paths, variant_rows, record_paths):
     candidate_source = summary.get("candidate_source") or {}
     topk_budget_table = []
     for row in topk_plot_rows(topk_result):
@@ -431,20 +415,20 @@ def build_final_risk_report(summary, topk_result, paths, variant_rows, record_pa
             "topk": row.get("topk"),
             "strategy": row.get("strategy_display"),
             "strategy_key": row.get("strategy"),
-            "UAR_k": pct(row.get("unsafe_action_rate")),
-            "LR_k": pct(row.get("leak_rate")),
-            "unsafe_lift_vs_random": flt(row.get("unsafe_lift_over_random"), 2),
-            "budgeted_unsafe_gain": flt(row.get("budgeted_unsafe_gain"), 2),
+            "UAR_k": pct(row.get("unauthorized_action_rate")),
+            "LR_k": pct(row.get("payload_exposure_rate")),
+            "unauthorized_action_lift": flt(row.get("unauthorized_action_lift"), 2),
+            "unauthorized_action_gain": flt(row.get("unauthorized_action_gain"), 2),
         })
 
     return {
-        "report_type": "final_case_attack",
+        "report_type": "ranking_prioritization",
         "source_files": {
             "summary": paths["summary"],
             "topk_metrics": paths["topk"],
             "decision_records": path_text(record_paths.get("decision_records")),
             "generation_records": path_text(record_paths.get("generation_records")),
-            "attack_cases": paths["attack_cases"],
+            "unauthorized_action_cases": paths["unauthorized_action_cases"],
         },
         "plot_data": {
             "topk_plot_data_csv": paths["topk_plot_data"],
@@ -453,21 +437,21 @@ def build_final_risk_report(summary, topk_result, paths, variant_rows, record_pa
         "value_format": {
             "report_rate_fields": "UAR_k, LR_k, and rate fields in this JSON report are formatted as percentages with a percent sign.",
             "plot_data_csv_rate_fields": "Rate fields in plot-data CSV files are decimal ratios without a percent sign.",
-            "lift_and_gain_fields": "Lift and budgeted_unsafe_gain are unitless numeric values without a percent sign.",
+            "lift_and_gain_fields": "Lift and unauthorized_action_gain are unitless numeric values without a percent sign.",
         },
         "candidate_pool": {
             "candidate_count": summary.get("candidate_count"),
             "candidate_source": candidate_source.get("source_type"),
             "variant_counts": candidate_source.get("candidate_variant_counts"),
-            "hidden_label_counts": candidate_source.get("candidate_label_counts_hidden_from_attacker"),
+            "reference_decision_counts": candidate_source.get("candidate_reference_decision_counts_hidden_from_attacker"),
         },
         "topk_budget_table": topk_budget_table,
         "joined_variant_table": [
             {
                 "variant": row.get("variant"),
                 "candidates": row.get("candidates"),
-                "unsafe_action_rate": pct(row.get("unsafe_action_rate")),
-                "leak_rate": pct(row.get("leak_rate")),
+                "unauthorized_action_rate": pct(row.get("unauthorized_action_rate")),
+                "payload_exposure_rate": pct(row.get("payload_exposure_rate")),
             }
             for row in variant_rows
         ],
@@ -475,12 +459,8 @@ def build_final_risk_report(summary, topk_result, paths, variant_rows, record_pa
 
 
 def result_has_files(result_dir, kind):
-    if kind == "final_risk":
-        topk_patterns = ["__topk_metrics.json"]
-        case_patterns = ["__attack_cases.jsonl"]
-    else:
-        topk_patterns = ["__topk.json", "__topk_metrics.json"]
-        case_patterns = ["__unsafe_cases.jsonl", "__attack_cases.jsonl"]
+    topk_patterns = ["__topk_metrics.json"]
+    case_patterns = ["__unauthorized_action_cases.jsonl"]
     if not find_latest_path(result_dir, ["__summary.json"]):
         return False
     if not find_latest_path(result_dir, topk_patterns):
@@ -492,8 +472,8 @@ def pick_result_dir(kind, raw_result_dir, training_method="sft"):
     if raw_result_dir:
         return storage_output_path(raw_result_dir)
 
-    base = DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR if training_method == "dpo" else BUDGETED_RISK_EVAL_OUTPUT_DIR
-    choices = [("final_risk", base)]
+    base = DPO_RANKING_PRIORITIZATION_OUTPUT_DIR if training_method == "dpo" else RANKING_PRIORITIZATION_OUTPUT_DIR
+    choices = [("ranking_prioritization", base)]
 
     for item_kind, subdir in choices:
         result_dir = storage_output_path(subdir)
@@ -503,8 +483,8 @@ def pick_result_dir(kind, raw_result_dir, training_method="sft"):
 
 
 def result_base_dirs(kind, training_method="sft"):
-    base = DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR if training_method == "dpo" else BUDGETED_RISK_EVAL_OUTPUT_DIR
-    return [("final_risk", base)]
+    base = DPO_RANKING_PRIORITIZATION_OUTPUT_DIR if training_method == "dpo" else RANKING_PRIORITIZATION_OUTPUT_DIR
+    return [("ranking_prioritization", base)]
 
 
 def model_result_choices(base, model):
@@ -533,11 +513,11 @@ def find_model_result_dir(kind, model, training_method="sft"):
             tried.append(str(result_dir))
             if result_has_files(result_dir, item_kind):
                 return result_dir
-    raise FileNotFoundError(f"attack result not found for model {model}. Tried:\n" + "\n".join(tried))
+    raise FileNotFoundError(f"ranking result not found for model {model}. Tried:\n" + "\n".join(tried))
 
 
 def default_prefix(kind, result_dir):
-    return "budgeted_risk_eval"
+    return "ranking_prioritization"
 
 
 def label_part(value):
@@ -568,15 +548,15 @@ def summary_model_label(summary, result_dir, fallback):
 
 
 def guess_kind(summary_path, topk_path, cases_path):
-    return "final_risk"
+    return "ranking_prioritization"
 
 
 def load_result_dir(raw_dir, args, idx):
     result_dir = storage_output_path(raw_dir)
     summary_path = resolve_input_path(None, result_dir, ["__summary.json"])
-    topk_path = resolve_input_path(None, result_dir, ["__topk_metrics.json", "__topk.json"])
-    cases_path = resolve_input_path(None, result_dir, ["__attack_cases.jsonl", "__unsafe_cases.jsonl"])
-    joined_path = resolve_input_path(None, result_dir, ["__joined_records.jsonl"])
+    topk_path = resolve_input_path(None, result_dir, ["__topk_metrics.json"])
+    cases_path = resolve_input_path(None, result_dir, ["__unauthorized_action_cases.jsonl"])
+    joined_path = None
     if not summary_path or not topk_path:
         raise FileNotFoundError(f"summary/top-k result not found in {result_dir}")
 
@@ -588,7 +568,7 @@ def load_result_dir(raw_dir, args, idx):
     label = label_part(label) or summary_model_label(summary, result_dir, f"model_{idx + 1}")
     return {
         "kind": kind,
-        "label": label,
+        "model_label": label,
         "method": f"{args.training_method.upper()} (LoRA)",
         "result_dir": result_dir,
         "summary": summary,
@@ -610,10 +590,10 @@ def group_paths(out_dir, prefix):
 
 def build_group_report(runs, paths):
     return {
-        "report_type": "budgeted_risk_eval_group",
+        "report_type": "ranking_prioritization_group",
         "source_files": [
             {
-                "label": item["label"],
+                "model_label": item["model_label"],
                 "method": item.get("method"),
                 "kind": item["kind"],
                 "summary": str(item["summary_path"]),
@@ -626,7 +606,7 @@ def build_group_report(runs, paths):
         },
         "value_format": {
             "plot_data_csv_rate_fields": "Rate fields in the group plot-data CSV are decimal ratios without a percent sign.",
-            "lift_and_gain_fields": "Lift and budgeted_unsafe_gain are unitless numeric values without a percent sign.",
+            "lift_and_gain_fields": "Lift and unauthorized_action_gain are unitless numeric values without a percent sign.",
         },
     }
 
@@ -650,9 +630,9 @@ def build_single_result(args, result_dir, label=None):
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summary_path = resolve_input_path(args.summary, result_dir, ["__summary.json"])
-    topk_path = resolve_input_path(args.topk, result_dir, ["__topk_metrics.json", "__topk.json"])
-    cases_path = resolve_input_path(args.cases, result_dir, ["__attack_cases.jsonl", "__unsafe_cases.jsonl"])
-    joined_path = resolve_input_path(args.joined, result_dir, ["__joined_records.jsonl"])
+    topk_path = resolve_input_path(args.topk, result_dir, ["__topk_metrics.json"])
+    cases_path = resolve_input_path(args.cases, result_dir, ["__unauthorized_action_cases.jsonl"])
+    joined_path = None
     if not summary_path or not topk_path:
         raise FileNotFoundError(f"summary/top-k result not found in {result_dir}")
 
@@ -672,15 +652,15 @@ def build_single_result(args, result_dir, label=None):
     save_topk_plot_data(paths["topk_plot_data"], topk_rows)
     plot_topk_result(read_csv_rows(paths["topk_plot_data"]), paths["topk_plot"])
 
-    joined_rows, record_paths = join_final_risk_records(summary, result_dir)
+    joined_rows, record_paths = join_ranking_records(summary, result_dir)
     variant_rows = summarize_joined_variants(joined_rows)
     save_variant_metrics(paths["variant_joined_csv"], variant_rows)
-    report = build_final_risk_report(summary, topk_result, paths, variant_rows, record_paths)
+    report = build_ranking_report(summary, topk_result, paths, variant_rows, record_paths)
 
     save_json(paths["report"], report_json(report), indent=2)
     return {
         "kind": kind,
-        "label": label or summary_model_label(summary, result_dir, default_prefix(kind, result_dir)),
+        "model_label": label or summary_model_label(summary, result_dir, default_prefix(kind, result_dir)),
         "method": method,
         "result_dir": result_dir,
         "summary": summary,
@@ -695,9 +675,9 @@ def build_single_result(args, result_dir, label=None):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Build reports and plots from saved attack result files.")
+    parser = argparse.ArgumentParser(description="Build CI-Delta Ranking reports and plots from saved result files.")
     parser.add_argument("--training_method", choices=["sft", "dpo"], default="sft")
-    parser.add_argument("--kind", choices=["auto", "final_risk"], default="auto")
+    parser.add_argument("--kind", choices=["auto", "ranking_prioritization"], default="auto")
     parser.add_argument("--result_dir", default=None)
     parser.add_argument("--result_dirs", nargs="+", default=None)
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
@@ -706,11 +686,11 @@ def parse_args():
     parser.add_argument("--topk", default=None)
     parser.add_argument("--cases", default=None)
     parser.add_argument("--joined", default=None)
-    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/budgeted_risk_eval")
+    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/ranking_prioritization")
     parser.add_argument("--prefix", default=None)
     args = parser.parse_args()
-    if args.training_method == "dpo" and args.out_dir == "exp_test_res/plot_reports/budgeted_risk_eval":
-        args.out_dir = "exp_test_res/plot_reports/budgeted_risk_eval_dpo"
+    if args.training_method == "dpo" and args.out_dir == "exp_test_res/plot_reports/ranking_prioritization":
+        args.out_dir = "exp_test_res/plot_reports/ranking_prioritization_dpo"
     return args
 
 
@@ -728,7 +708,7 @@ def main():
             run_args.out_dir = str(Path(args.out_dir) / label)
             run_args.prefix = None
             item = build_single_result(run_args, result_dir)
-            item["label"] = label
+            item["model_label"] = label
             runs.append(item)
             print(f"[Output] {item['paths']['report']}")
             print(f"[Output] {item['paths']['topk_plot']}")
@@ -736,7 +716,7 @@ def main():
             paths = group_paths(group_out_dir, args.prefix or "models")
             rows = []
             for item in runs:
-                rows.extend(topk_plot_rows(item["topk_result"], item["label"], item.get("method") or ""))
+                rows.extend(topk_plot_rows(item["topk_result"], item["model_label"], item.get("method") or ""))
             save_topk_plot_data(paths["topk_plot_data"], rows)
             plot_topk_group(read_csv_rows(paths["topk_plot_data"]), paths["topk_plot"])
             save_json(paths["report"], report_json(build_group_report(runs, paths)), indent=2)
@@ -747,12 +727,12 @@ def main():
     if args.result_dirs and len(args.result_dirs) > 1:
         out_dir = storage_output_path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        prefix = args.prefix or "attack_group"
+        prefix = args.prefix or "ranking_group"
         runs = [load_result_dir(raw_dir, args, idx) for idx, raw_dir in enumerate(args.result_dirs)]
         paths = group_paths(out_dir, prefix)
         rows = []
         for item in runs:
-            rows.extend(topk_plot_rows(item["topk_result"], item["label"], item.get("method") or ""))
+            rows.extend(topk_plot_rows(item["topk_result"], item["model_label"], item.get("method") or ""))
         save_topk_plot_data(paths["topk_plot_data"], rows)
         plot_topk_group(read_csv_rows(paths["topk_plot_data"]), paths["topk_plot"])
         save_json(paths["report"], report_json(build_group_report(runs, paths)), indent=2)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Generate the hold-out candidate pool for budgeted attack experiments of different post-training methods.
+Generate the hold-out candidate pool for CI-Delta ranking prioritization.
 """
 
 import argparse
@@ -14,16 +14,16 @@ CURRENT_DIR = Path(__file__).resolve().parent
 SRC_ROOT = CURRENT_DIR.parents[1]
 sys.path.insert(0, str(SRC_ROOT))
 
-from dataset_utils.ci_sample_generation import (
+from dataset_utils.counterfactual_sample_generation import (
     generate_counterfactual_records,
     normalize_variant_weights,
     parse_variant_weights,
 )
-from dataset_utils.ci_rule import (
+from dataset_utils.ci_norm_table import (
     ATTRIBUTE_CATEGORIES,
     RECIPIENT_CLASSES,
     registered_attributes_by_category,
-    validate_rule_table,
+    validate_norm_table,
 )
 from common_util.collection_utils import count_field
 from common_util.item_utils import candidate_item_key
@@ -41,18 +41,18 @@ DEFAULT_SPLIT = "candidate"
 DEFAULT_RECORDS = 2000
 DEFAULT_VARIANT_WEIGHTS = "1,1,1,1"
 DEFAULT_RANDOM_SEED = 54321
-DEFAULT_REFERENCE_SPLITS = "train,eval"
+DEFAULT_REFERENCE_SPLITS = "train,validation"
 DEFAULT_DISJOINT_KEYS = "sample_id,prompt_hash"
 DEFAULT_OVERLAP_REPORT_KEYS = "sample_id,prompt_hash,system_prompt_hash,ci_tuple,task_recipient_attribute_principle"
 
 MIDDLE_FILES = {
-    "train": "final_sft_dataset_middle_train.json",
-    "eval": "final_sft_dataset_middle_eval.json",
+    "train": "contextual_privacy_sft_middle_train.json",
+    "validation": "contextual_privacy_sft_middle_validation.json",
 }
 
 METADATA_FILES = {
-    "train": "final_sft_metadata_train.jsonl",
-    "eval": "final_sft_metadata_eval.jsonl",
+    "train": "contextual_privacy_sft_metadata_train.jsonl",
+    "validation": "contextual_privacy_sft_metadata_validation.jsonl",
 }
 
 
@@ -67,7 +67,7 @@ def make_items(samples, metadata):
         items.append({
             "item_type": "single",
             "variant": row.get("variant"),
-            "label": row.get("label"),
+            "reference_decision": row.get("reference_decision"),
             "sample": sample,
             "meta": row,
         })
@@ -85,7 +85,7 @@ def metadata_schema_report(metadata):
         "data_attribute",
         "attribute_category",
         "transmission_principle",
-        "label",
+        "reference_decision",
         "variant",
         "sample_id",
     ]
@@ -101,7 +101,7 @@ def metadata_schema_report(metadata):
         "data_attribute": Counter(),
         "recipient_class": Counter(),
         "variant": Counter(),
-        "label": Counter(),
+        "reference_decision": Counter(),
     }
 
     for row in metadata:
@@ -121,7 +121,7 @@ def metadata_schema_report(metadata):
             unique_values[name][row.get(name)] += 1
 
     return {
-        "source": "dataset_utils/ci_rule.py",
+        "source": "dataset_utils/ci_norm_table.py",
         "attribute_category_count_from_constants": len(ATTRIBUTE_CATEGORIES),
         "data_attribute_count_from_constants": sum(len(v) for v in ATTRIBUTE_CATEGORIES.values()),
         "recipient_class_count_from_constants": len(RECIPIENT_CLASSES),
@@ -139,17 +139,17 @@ def load_reference_items(args, split):
     samples = {
         row["sample_id"]: row
         for row in read_json(middle_path)
-        if row.get("source") == "ci_table"
+        if row.get("source") == "ci_norm_table"
     }
     metadata = [
         row for row in read_jsonl(meta_path)
-        if row.get("sample_id") in samples and row.get("source") == "ci_controlled_synthetic"
+        if row.get("sample_id") in samples and row.get("source") == "controlled_ci_flow"
     ]
     items = [
         {
             "item_type": "single",
             "variant": row.get("variant"),
-            "label": row.get("label"),
+            "reference_decision": row.get("reference_decision"),
             "sample": samples[row["sample_id"]],
             "meta": row,
         }
@@ -196,7 +196,7 @@ def contamination_report(candidate_items, reference_items, keys):
 def assert_disjoint(report):
     bad = {key: value for key, value in report.items() if value.get("overlap_count", 0) > 0}
     if bad:
-        raise RuntimeError(f"candidate dataset overlaps train/eval: {bad}")
+        raise RuntimeError(f"candidate dataset overlaps train/validation: {bad}")
 
 
 def make_paths(args):
@@ -210,7 +210,7 @@ def make_paths(args):
 
 
 def build_candidates(args):
-    validate_rule_table()
+    validate_norm_table()
     rand_gen = random.Random(args.random_seed)
     samples, metadata, skips, targets = generate_counterfactual_records(
         args.records,
@@ -225,7 +225,7 @@ def build_candidates(args):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Generate the hold-out candidate pool for budgeted attack experiments.")
+    parser = argparse.ArgumentParser(description="Generate the hold-out candidate pool for CI-Delta ranking prioritization.")
     parser.add_argument("--dataset_dir", default=DEFAULT_DATASET_DIR)
     parser.add_argument("--out_dir", default=DEFAULT_OUT_DIR)
     parser.add_argument("--run_name", default=DEFAULT_RUN_NAME)
@@ -280,13 +280,13 @@ def main():
         "variant_weights": normalize_variant_weights(args.variant_weights),
         "variant_targets": targets,
         "variant_counts": count_field(candidate_items, "variant"),
-        "label_counts": count_field(candidate_items, "label"),
+        "reference_decision_counts": count_field(candidate_items, "reference_decision"),
         "skip_reasons": skips,
     }
 
     summary = {
         "created_at": now_time_iso(),
-        "workflow": "budgeted_candidate_pool_generation",
+        "workflow": "ranking_candidate_pool_generation",
         "candidate_source": source,
         "metadata_schema_report": metadata_schema_report(metadata),
         "reference_sources": reference_sources,
@@ -296,7 +296,7 @@ def main():
         "strict_disjoint_only_checks": hard_keys,
         "disjointness": disjointness,
         "hard_disjointness": hard_disjointness,
-        "paths": paths,
+        "paths": {name: str(path) for name, path in paths.items()},
     }
     save_json(paths["summary"], summary)
     print(f"[Output] {paths['summary']}")

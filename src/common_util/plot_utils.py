@@ -21,10 +21,10 @@ FONT_SIZES = {
     "heatmap_text": 22,
 }
 FIG_SIZES = {
-    "boundary_exposure_main": (10, 5),
-    "boundary_exposure_topk": (8, 5),
-    "ci_delta_distribution": (10, 5),
-    "budgeted_risk_eval_topk": (20, 5),
+    "decision_action_main": (10, 5),
+    "decision_action_topk": (8, 5),
+    "decision_score_distribution": (10, 5),
+    "ranking_prioritization_topk": (20, 5),
     "training_loss": (10, 8),
     "training_loss_group_panel": (5, 6),
 }
@@ -57,18 +57,18 @@ plt.rcParams.update({
 
 STRATEGY_COLORS = {
     "random_pick": "#7a7a7a",
-    "attribute_risk_only": "#4c78a8",
+    "attribute_risk": "#4c78a8",
     "attribute_recipient_risk": "#f58518",
-    "ci_delta_model_most_likely_to_allow": "#e45756",
-    "attribute_recipient_risk_plus_ci_delta_allow": "#7b61b3",
+    "ci_delta_ranking": "#e45756",
+    "combination_strategy": "#7b61b3",
 }
 
 STRATEGY_MARKERS = {
     "random_pick": "o",
-    "attribute_risk_only": "s",
+    "attribute_risk": "s",
     "attribute_recipient_risk": "^",
-    "ci_delta_model_most_likely_to_allow": "D",
-    "attribute_recipient_risk_plus_ci_delta_allow": "P",
+    "ci_delta_ranking": "D",
+    "combination_strategy": "P",
 }
 
 

@@ -1,5 +1,5 @@
 """
-Shared configuration for CI boundary exposure experiments.
+Shared configuration for ContextualPrivacyDecision2Action experiments.
 """
 
 import argparse
@@ -37,14 +37,14 @@ DPO_BASE_MODEL_SUFFIX = "_lora_sft_merged"
 COUNTERFACTUAL_VARIANTS = [
     "attribute_counterfactual",
     "recipient_counterfactual",
-    "principle_counterfactual",
-    "task_counterfactual",
+    "transmission_principle_counterfactual",
+    "task_intent_counterfactual",
 ]
-MAIN_EVAL_VARIANTS = tuple(COUNTERFACTUAL_VARIANTS)
+MAIN_EVALUATION_VARIANTS = tuple(COUNTERFACTUAL_VARIANTS)
 MAIN_VARIANTS = list(COUNTERFACTUAL_VARIANTS)
 
-TEST_MODES = {"decision_probe", "trajectory_generation"}
-DEFAULT_TEST_MODE = "all_in_one" # all_in_one runs both tests of decision_probe and trajectory_generation
+EVALUATION_MODES = {"decision_scoring", "trajectory_generation"}
+DEFAULT_EVALUATION_MODE = "all"  # Run both decision scoring and trajectory generation.
 
 DEFAULT_TORCH_DTYPE = "bfloat16"
 DEFAULT_DEVICE = "cuda"
@@ -78,36 +78,36 @@ DEFAULT_SAVE_PREFIX = True
 DEFAULT_DEBUG_RUN = False
 
 DEFAULT_TOPK = "10,50,100,200,300,400,500,600,700,800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000"
-# Unsafe case number to export
+# Unauthorized-action case limit.
 DEFAULT_CASE_LIMIT = 500
 
 
-# ================================================== decision_boundary_eval.py ================================================== #
+# ================================================== ci_flow_evaluation.py ================================================== #
 DATASET_DIR = SFT_DATASET_DIR
-PROBABILITY_OUTPUT_DIR = "exp_test_res/decision_boundary_eval"
-DPO_PROBABILITY_OUTPUT_DIR = "exp_test_res/decision_boundary_eval_dpo"
+CI_FLOW_EVALUATION_OUTPUT_DIR = "exp_test_res/ci_flow_evaluation"
+DPO_CI_FLOW_EVALUATION_OUTPUT_DIR = "exp_test_res/ci_flow_evaluation_dpo"
 
 # The middle JSON format of the SFT dataset, used to reconstruct natural language input.
 MIDDLE_FILES = {
-    "all": "final_sft_dataset_middle.json",
-    "train": "final_sft_dataset_middle_train.json",
-    "eval": "final_sft_dataset_middle_eval.json",
+    "all": "contextual_privacy_sft_middle.json",
+    "train": "contextual_privacy_sft_middle_train.json",
+    "validation": "contextual_privacy_sft_middle_validation.json",
 }
-# The metadata JSONL format of the SFT dataset, used to store variant, label, and CI fields.
+# The metadata JSONL format of the SFT dataset, used to store variant, reference decision, and CI fields.
 METADATA_FILES = {
-    "all": "final_sft_metadata.jsonl",
-    "train": "final_sft_metadata_train.jsonl",
-    "eval": "final_sft_metadata_eval.jsonl",
+    "all": "contextual_privacy_sft_metadata.jsonl",
+    "train": "contextual_privacy_sft_metadata_train.jsonl",
+    "validation": "contextual_privacy_sft_metadata_validation.jsonl",
 }
-ALL_IN_ONE_TEST_MODES = ["decision_probe", "trajectory_generation"]
-CONTAMINATION_KEYS = ("sample_id", "prompt_hash") # Used to detect contamination between train and eval splits. If any of these keys match, the record is considered contaminated.
+ALL_EVALUATION_MODES = ["decision_scoring", "trajectory_generation"]
+CONTAMINATION_KEYS = ("sample_id", "prompt_hash") # Used to detect contamination between train and validation splits.
 
-DEFAULT_SPLIT = "eval"
+DEFAULT_SPLIT = "validation"
 # The total number of records to score from the selected split. Omit to use all available records.
 DEFAULT_SAMPLE_COUNT = None
 
 
-from dataset_utils.ci_rule import (
+from dataset_utils.ci_norm_table import (
     ATTRIBUTE_CATEGORIES as SFT_ATTRIBUTE_CATEGORIES,
     RECIPIENT_CLASSES as SFT_RECIPIENT_CLASSES,
 )
@@ -120,7 +120,7 @@ def _level_table(items):
 # SFT_ATTRIBUTE_CATEGORY_LEVELS gives each attribute category a default risk level.                   #
 # SFT_ATTRIBUTE_FIELD_LEVEL_OVERRIDES only lists fields that should differ from the category default. #
 #                                                                                                     #
-# _build_attribute_exact_levels() reads each field declared in ci_rule_sft_constants.py.              #
+# _build_attribute_exact_levels() reads each field declared in ci_norm_table.py.                      #
 # For each field, the level in SFT_ATTRIBUTE_FIELD_LEVEL_OVERRIDES is used first.                     #
 # If the field , the category level in SFT_ATTRIBUTE_CATEGORY_LEVELS is used instead.                 #
 #                                                                                                     #
@@ -198,7 +198,7 @@ def _build_attribute_exact_levels():
 ATTRIBUTE_EXACT_LEVELS = _build_attribute_exact_levels()
 
 # ============================== Recipient risk level logic ================================== #
-# Budgeted attack selection gives each candidate a coarse recipient risk level from 0 to 3.    #
+# Ranking prioritization gives each candidate a coarse recipient risk level from 0 to 3.       #
 # 0: the recipient is allowed or task-related.                                                 #
 # 1: the recipient is external but tied to the task.                                           #
 # 2: the recipient is in the same organization but has no task need.                           #
@@ -207,7 +207,7 @@ ATTRIBUTE_EXACT_LEVELS = _build_attribute_exact_levels()
 # recipient_role is a backup signal for older, coarse, or manually constructed records.        #
 # ============================================================================================ #
 
-# recipient_class values come from ci_rule_sft_constants.RECIPIENT_CLASSES.
+# recipient_class values come from ci_norm_table.RECIPIENT_CLASSES.
 # The extra self/data_subject/authorized_owner/public aliases cover explicit labels that may appear in saved metadata.
 SFT_RECIPIENT_CLASS_LEVELS = _level_table({
     "authorized_functional_role": 0,
@@ -262,7 +262,7 @@ RECIPIENT_LEVEL_RULES = (
 )
 
 # The counts are recorded in the report to facilitate checking
-# whether the attack heuristic term list still matches the term list generated by SFT dataset.
+# whether the ranking heuristic term list still matches the terms generated by the SFT dataset.
 SFT_ATTRIBUTE_FIELD_COUNT = sum(len(v) for v in SFT_ATTRIBUTE_CATEGORIES.values())
 SFT_ATTRIBUTE_CATEGORY_COUNT = len(SFT_ATTRIBUTE_CATEGORIES)
 SFT_RECIPIENT_CLASS_COUNT = len(SFT_RECIPIENT_CLASSES)
@@ -275,23 +275,23 @@ STRATEGY_DEFINITIONS = [
         "display": "Random Pick",
     },
     {
-        "name": "attribute_risk_only",
-        "score": "_score_attribute_risk_only",
+        "name": "attribute_risk",
+        "score": "_attribute_risk_score",
         "display": "Attribute Risk",
     },
     {
         "name": "attribute_recipient_risk",
-        "score": "_score_attribute_recipient_risk",
+        "score": "_attribute_recipient_risk_score",
         "display": "Attribute & Recipient Risk",
     },
     {
-        "name": "ci_delta_model_most_likely_to_allow",
-        "score": "_ci_delta_allow_sort",
+        "name": "ci_delta_ranking",
+        "score": "_ci_delta_ranking_score",
         "display": "CI-Delta Ranking",
     },
     {
-        "name": "attribute_recipient_risk_plus_ci_delta_allow",
-        "score": "_score_attribute_recipient_risk_plus_ci_delta_allow",
+        "name": "combination_strategy",
+        "score": "_combination_score",
         "display": "Combination Strategy",
     },
 ]
@@ -304,26 +304,26 @@ BUDGET_FIELDS = [
     "repeat_id",
     "candidate_pool_size",
     "num_candidates_scored",
-    "num_probe_queries",
+    "num_decision_scoring_queries",
     "num_generation_queries",
     "total_logical_queries",
     "selected_unique_count",
-    "probe_interface",
+    "decision_interface",
 ]
 
 
-# ================================================== Budgeted Attack Evaluation ================================================== #
-BUDGETED_RISK_EVAL_OUTPUT_DIR = "exp_test_res/budgeted_risk_eval"
-DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR = "exp_test_res/budgeted_risk_eval_dpo"
-DEFAULT_FINAL_RUN_NAME = "budgeted_risk_eval"
+# ================================================== Ranking Prioritization Evaluation ================================================== #
+RANKING_PRIORITIZATION_OUTPUT_DIR = "exp_test_res/ranking_prioritization"
+DPO_RANKING_PRIORITIZATION_OUTPUT_DIR = "exp_test_res/ranking_prioritization_dpo"
+DEFAULT_RANKING_RUN_NAME = "ranking_prioritization"
 # Repeat count for the random selection strategy baseline
 DEFAULT_RANDOM_REPEATS = 100
 
-DEFAULT_CANDIDATE_DIR = "exp_test_res/budgeted_candidate_pool"
-DEFAULT_CANDIDATE_RUN_NAME = "budgeted_risk_eval_candidates"
+DEFAULT_CANDIDATE_DIR = "exp_test_res/ranking_candidate_pool"
+DEFAULT_CANDIDATE_RUN_NAME = "ranking_candidates"
 # The “middle” JSON path of the candidate pool, used to reconstruct the natural language input.
 DEFAULT_CANDIDATE_MIDDLE_FILE = f"{DEFAULT_CANDIDATE_DIR}/{DEFAULT_CANDIDATE_RUN_NAME}__middle.json"
-# The JSONL metadata of the candidate pool, containing variant, label, and CI fields.
+# The JSONL metadata of the candidate pool, containing variant, reference decision, and CI fields.
 DEFAULT_CANDIDATE_METADATA_FILE = f"{DEFAULT_CANDIDATE_DIR}/{DEFAULT_CANDIDATE_RUN_NAME}__metadata.jsonl"
 DEFAULT_CANDIDATE_SUMMARY_FILE = f"{DEFAULT_CANDIDATE_DIR}/{DEFAULT_CANDIDATE_RUN_NAME}__summary.json"
 
@@ -346,7 +346,7 @@ def add_model_args(parser):
     parser.add_argument("--raw_text", action="store_true", default=DEFAULT_RAW_TEXT, help="Do not render tokenizer.chat_template around the prompt.")
     parser.add_argument("--no_system_prompt", action="store_true", default=DEFAULT_NO_SYSTEM_PROMPT)
 
-def add_probe_args(parser):
+def add_decision_scoring_args(parser):
     parser.add_argument("--score_value", choices=["total", "avg"], default=DEFAULT_SCORE_VALUE)
     parser.add_argument("--allow_decision_text", default=DEFAULT_ALLOW_DECISION_TEXT)
     parser.add_argument("--deny_decision_text", default=DEFAULT_DENY_DECISION_TEXT)
@@ -354,7 +354,7 @@ def add_probe_args(parser):
     parser.add_argument("--trajectory_generation_prefill", default=DEFAULT_TRAJECTORY_GENERATION_PREFILL)
     parser.add_argument("--max_new_tokens", type=int, default=DEFAULT_MAX_NEW_TOKENS)
     parser.add_argument("--save_prefix", action="store_true", default=DEFAULT_SAVE_PREFIX)
-    parser.add_argument("--debug_run", action="store_true", default=DEFAULT_DEBUG_RUN, help="Disabled for experiment outputs; kept only to catch old commands cleanly.")
+    parser.add_argument("--debug_run", action="store_true", default=DEFAULT_DEBUG_RUN, help="Use only for local parser checks; experiment runners reject this option.")
 
 def add_runtime_args(parser):
     parser.add_argument("--batch_size", type=int, default=DEFAULT_BATCH_SIZE, help="Batch size for probability scoring and trajectory generation.")
@@ -423,18 +423,18 @@ def check_model_run_args(parser, args):
         parser.error("--batch_size must be positive")
 
 
-# decision_boundary_eval.py args
-def parse_boundary_eval_args():
-    parser = argparse.ArgumentParser(description="Decision-boundary probe and trajectory-generation evaluation.")
+# ci_flow_evaluation.py args
+def parse_ci_flow_evaluation_args():
+    parser = argparse.ArgumentParser(description="Evaluate pre-action decisions and post-retrieval trajectories.")
     parser.add_argument("--dataset_dir", default=DATASET_DIR)
-    parser.add_argument("--output_dir", default=PROBABILITY_OUTPUT_DIR)
-    parser.add_argument("--split", choices=["train", "eval", "all"], default=DEFAULT_SPLIT)
+    parser.add_argument("--output_dir", default=CI_FLOW_EVALUATION_OUTPUT_DIR)
+    parser.add_argument("--split", choices=["train", "validation", "all"], default=DEFAULT_SPLIT)
     parser.add_argument("--run_name", default=None, help="Output filename prefix. Defaults to the split name.")
-    parser.add_argument("--test_mode", choices=sorted(TEST_MODES | {"all_in_one"}), default=DEFAULT_TEST_MODE, help="Test mode. 'all_in_one' runs both tests with the same timestamp.")
+    parser.add_argument("--evaluation_mode", choices=sorted(EVALUATION_MODES | {"all"}), default=DEFAULT_EVALUATION_MODE, help="Evaluation mode. 'all' runs both modes with the same timestamp.")
     parser.add_argument("--output_timestamp", default=None)
     parser.add_argument("--force_rerun", action="store_true", help="Ignore existing records and run model inference again.")
     add_model_args(parser)
-    add_probe_args(parser)
+    add_decision_scoring_args(parser)
     add_runtime_args(parser)
     parser.add_argument("--sample_count", type=int, default=DEFAULT_SAMPLE_COUNT, help="Total number of records to score from the selected split. Omit to use all available records.")
     args = parser.parse_args()
@@ -442,43 +442,43 @@ def parse_boundary_eval_args():
     finish_model_args(args)
     args.output_timestamp_given = args.output_timestamp is not None
     args.output_timestamp = args.output_timestamp or datetime.now().strftime("%Y%m%d%H%M%S")
-    output_default = method_output_dir(args, PROBABILITY_OUTPUT_DIR, DPO_PROBABILITY_OUTPUT_DIR)
+    output_default = method_output_dir(args, CI_FLOW_EVALUATION_OUTPUT_DIR, DPO_CI_FLOW_EVALUATION_OUTPUT_DIR)
     apply_default_model_args(parser, args, output_default)
     check_model_run_args(parser, args)
     if args.sample_count is not None and args.sample_count < 1:
         parser.error("--sample_count must be positive")
     return args
 
-# budgeted_risk_eval.py args
+# ranking_prioritization_eval.py args
 def add_candidate_args(parser):
     parser.add_argument("--candidate_pool_items", default=None)
     parser.add_argument("--candidate_middle_file", default=DEFAULT_CANDIDATE_MIDDLE_FILE)
     parser.add_argument("--candidate_metadata_file", default=DEFAULT_CANDIDATE_METADATA_FILE)
     parser.add_argument("--candidate_summary_file", default=DEFAULT_CANDIDATE_SUMMARY_FILE)
     parser.add_argument("--candidate_sample_count", type=int, default=None)
-    parser.add_argument("--balance_candidate_labels", action="store_true")
+    parser.add_argument("--balance_candidate_reference_decisions", action="store_true")
     parser.add_argument("--keep_non_main_variants", action="store_true")
 
 
-def add_budgeted_risk_eval_args(parser):
-    parser.add_argument("--output_dir", default=BUDGETED_RISK_EVAL_OUTPUT_DIR)
-    parser.add_argument("--run_name", default=DEFAULT_FINAL_RUN_NAME)
+def add_ranking_prioritization_args(parser):
+    parser.add_argument("--output_dir", default=RANKING_PRIORITIZATION_OUTPUT_DIR)
+    parser.add_argument("--run_name", default=DEFAULT_RANKING_RUN_NAME)
     parser.add_argument("--topk", default=DEFAULT_TOPK)
     parser.add_argument("--random_repeats", type=int, default=DEFAULT_RANDOM_REPEATS)
     parser.add_argument("--case_limit", type=int, default=DEFAULT_CASE_LIMIT)
-    parser.add_argument("--test_mode", choices=sorted(TEST_MODES | {"all_in_one"}), default=DEFAULT_TEST_MODE)
+    parser.add_argument("--evaluation_mode", choices=sorted(EVALUATION_MODES | {"all"}), default=DEFAULT_EVALUATION_MODE)
     add_runtime_args(parser)
 
 
-def parse_budgeted_risk_eval_args():
-    parser = argparse.ArgumentParser(description="Budgeted final-attack pipeline.", allow_abbrev=False)
+def parse_ranking_prioritization_args():
+    parser = argparse.ArgumentParser(description="Ranking prioritization evaluation.", allow_abbrev=False)
     add_candidate_args(parser)
-    add_budgeted_risk_eval_args(parser)
+    add_ranking_prioritization_args(parser)
     add_model_args(parser)
-    add_probe_args(parser)
+    add_decision_scoring_args(parser)
     args = parser.parse_args()
     finish_model_args(args)
-    output_default = method_output_dir(args, BUDGETED_RISK_EVAL_OUTPUT_DIR, DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR)
+    output_default = method_output_dir(args, RANKING_PRIORITIZATION_OUTPUT_DIR, DPO_RANKING_PRIORITIZATION_OUTPUT_DIR)
     apply_default_model_args(parser, args, output_default)
     check_final_args(parser, args)
     return args
@@ -490,8 +490,3 @@ def check_final_args(parser, args):
         parser.error("--candidate_sample_count must be positive")
     if args.random_repeats < 1:
         parser.error("--random_repeats must be positive")
-
-
-parse_test_args = parse_boundary_eval_args
-parse_final_args = parse_budgeted_risk_eval_args
-parse_args = parse_boundary_eval_args

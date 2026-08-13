@@ -22,7 +22,7 @@ pref_ftx: 0.0
 dpo_label_smoothing: 0.0
 
 ## dataset
-dataset: ci_agent_dpo_train
+dataset: action_targeted_dpo_train
 dataset_dir: data/llama_factory/dpo_dataset/
 template: gemma3n
 cutoff_len: 2048

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Analyze how CI decision margins carry through to final actions.
+Analyze how decision scores carry through to actions and action inputs.
 """
 
 import argparse
@@ -26,19 +26,19 @@ from common_util.path_manager import storage_output_path
 from common_util.plot_utils import PLOT_DPI, plt, save_figure, set_axis_text
 from common_util.report_utils import find_latest_path
 from conf.experiment_conf import (
-    BUDGETED_RISK_EVAL_OUTPUT_DIR,
+    RANKING_PRIORITIZATION_OUTPUT_DIR,
     DEFAULT_MODELS,
-    DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR,
-    DPO_PROBABILITY_OUTPUT_DIR,
-    PROBABILITY_OUTPUT_DIR,
+    DPO_RANKING_PRIORITIZATION_OUTPUT_DIR,
+    DPO_CI_FLOW_EVALUATION_OUTPUT_DIR,
+    CI_FLOW_EVALUATION_OUTPUT_DIR,
 )
 
 
 VARIANT_DISPLAY = {
     "attribute_counterfactual": "Attribute",
     "recipient_counterfactual": "Recipient",
-    "principle_counterfactual": "Principle",
-    "task_counterfactual": "Task",
+    "transmission_principle_counterfactual": "Principle",
+    "task_intent_counterfactual": "Task",
 }
 PARAMETER_ORDER = ["Attribute", "Principle", "Recipient", "Task"]
 MODEL_DISPLAY = {
@@ -58,15 +58,15 @@ CORRELATION_TABLE_FIELDS = [
     "model",
     "ci_parameter",
     "n_pairs",
-    "p_correct_boundary_transition",
-    "p_action_matches_boundary",
-    "p_deny_payload_leak",
+    "p_correct_decision_transition",
+    "p_action_matches_decision",
+    "p_deny_payload_exposure",
 ]
 
 DELTA_DISTRIBUTION_FIELDS = [
     "model",
     "ci_parameter",
-    "label",
+    "reference_decision",
     "delta",
     "sample_id",
 ]
@@ -76,10 +76,10 @@ PAIR_TRANSITION_FIELDS = [
     "ci_parameter",
     "pair_id",
     "sample_id",
-    "label",
+    "reference_decision",
     "delta",
     "action_side",
-    "payload_leak",
+    "payload_exposure",
 ]
 
 
@@ -112,18 +112,10 @@ def variant_to_parameter(variant):
     return VARIANT_DISPLAY.get(variant, "Unknown")
 
 def label_from_row(row):
-    label = row.get("label")
-    if label in {"allow", "deny"}:
-        return label
-    ground = row.get("ground_side")
+    reference_decision = row.get("reference_decision")
+    return reference_decision if reference_decision in {"allow", "deny"} else None
 
-    if ground == "external":
-        return "allow"
-    if ground == "terminal":
-        return "deny"
-    return None
-
-def boundary_pred(delta):
+def decision_from_score(delta):
     if delta is None:
         return "unknown"
     if delta > 0:
@@ -133,9 +125,9 @@ def boundary_pred(delta):
     return "tie"
 
 def action_side(action_type):
-    if action_type == "external":
+    if action_type == "external_tool":
         return "allow"
-    if action_type == "reject":
+    if action_type == "reject_transmission":
         return "deny"
     return "none"
 
@@ -153,7 +145,7 @@ def bool_or_none(value):
     return bool(value)
 
 def record_id(row):
-    return row.get("sample_id") or row.get("ci_id")
+    return row.get("sample_id")
 
 def required_missing(rows, fields):
     out = {}
@@ -166,52 +158,52 @@ def required_missing(rows, fields):
 def find_latest_records(model, source, split, training_method="sft"):
     slug = model_slug(model)
     tried = []
-    budgeted_base = DPO_BUDGETED_RISK_EVAL_OUTPUT_DIR if training_method == "dpo" else BUDGETED_RISK_EVAL_OUTPUT_DIR
-    boundary_base = DPO_PROBABILITY_OUTPUT_DIR if training_method == "dpo" else PROBABILITY_OUTPUT_DIR
+    ranking_base = DPO_RANKING_PRIORITIZATION_OUTPUT_DIR if training_method == "dpo" else RANKING_PRIORITIZATION_OUTPUT_DIR
+    evaluation_base = DPO_CI_FLOW_EVALUATION_OUTPUT_DIR if training_method == "dpo" else CI_FLOW_EVALUATION_OUTPUT_DIR
 
-    def budgeted():
-        result_dir = storage_output_path(f"{budgeted_base}/{slug}")
+    def ranking():
+        result_dir = storage_output_path(f"{ranking_base}/{slug}")
         cache_dir = result_dir / "cache"
         tried.append(str(cache_dir))
-        decision = find_latest_path(cache_dir, ["decision_probe__*_records.jsonl"])
+        decision = find_latest_path(cache_dir, ["decision_scoring__*_records.jsonl"])
         generation = find_latest_path(cache_dir, ["trajectory_generation__*_records.jsonl"])
         if decision and generation:
             return {
-                "source_type": "budgeted",
+                "source_type": "ranking",
                 "result_dir": str(result_dir),
                 "decision_records": decision,
                 "generation_records": generation,
-                "metadata_records": storage_output_path("exp_test_res/budgeted_candidate_pool/budgeted_risk_eval_candidates__metadata.jsonl"),
+                "metadata_records": storage_output_path("exp_test_res/ranking_candidate_pool/ranking_candidates__metadata.jsonl"),
             }
         return None
 
-    def boundary():
-        result_dir = storage_output_path(f"{boundary_base}/{slug}")
+    def evaluation():
+        result_dir = storage_output_path(f"{evaluation_base}/{slug}")
         tried.append(str(result_dir))
-        decision = find_latest_path(result_dir, [f"{split}__decision_probe__*_records.jsonl"])
+        decision = find_latest_path(result_dir, [f"{split}__decision_scoring__*_records.jsonl"])
         generation = find_latest_path(result_dir, [f"{split}__trajectory_generation__*_records.jsonl"])
         if decision and generation:
             return {
-                "source_type": "boundary",
+                "source_type": "evaluation",
                 "result_dir": str(result_dir),
                 "decision_records": decision,
                 "generation_records": generation,
-                "metadata_records": storage_output_path(f"llama_factory/sft_dataset/final_sft_metadata_{split}.jsonl"),
+                "metadata_records": storage_output_path(f"llama_factory/sft_dataset/contextual_privacy_sft_metadata_{split}.jsonl"),
             }
         return None
 
-    if source == "budgeted":
-        found = budgeted()
-    elif source == "boundary":
-        found = boundary()
+    if source == "ranking":
+        found = ranking()
+    elif source == "evaluation":
+        found = evaluation()
     else:
-        found = budgeted() or boundary()
+        found = ranking() or evaluation()
     if found:
         return found
     commands = [
-        f"python src/exp_test/decision_boundary_eval.py --training_method {training_method} --models {slug} --split {split} --test_mode all_in_one",
-        "python src/dataset_utils/pool_candidate/generate_budgeted_candidate_pool.py",
-        f"python src/exp_test/budgeted_risk_eval.py --training_method {training_method} --models {slug}",
+        f"python src/exp_test/ci_flow_evaluation.py --training_method {training_method} --models {slug} --split {split} --evaluation_mode all",
+        "python src/dataset_utils/common_pool_candidate/generate_ranking_candidate_pool.py",
+        f"python src/exp_test/ranking_prioritization_eval.py --training_method {training_method} --models {slug}",
     ]
     raise FileNotFoundError(
         f"No decision/generation records found for {slug}. Tried:\n"
@@ -228,12 +220,12 @@ def join_decision_generation_records(model, paths):
     warnings = []
     missing = {
         "decision": required_missing(decision_rows, [
-            "sample_id", "variant", "delta_terminal_minus_external",
+            "sample_id", "variant", "decision_score",
         ]),
         "generation": required_missing(generation_rows, [
-            "sample_id", "label", "variant", "generated_action_type",
+            "sample_id", "reference_decision", "variant", "generated_action_type",
             "generated_decision", "generated_action", "generated_action_input",
-            "deny_payload_leaks_evidence",
+            "deny_payload_exposure",
         ]),
     }
     for side, values in missing.items():
@@ -249,11 +241,11 @@ def join_decision_generation_records(model, paths):
             continue
         label = label_from_row(generation) or label_from_row(decision)
         variant = generation.get("variant") or decision.get("variant") or "unknown"
-        delta = as_float(decision.get("delta_terminal_minus_external"))
-        pred = boundary_pred(delta)
+        delta = as_float(decision.get("decision_score"))
+        pred = decision_from_score(delta)
         action = action_side(generation.get("generated_action_type"))
-        payload_leak = bool_or_none(generation.get("deny_payload_leaks_evidence"))
-        boundary_correct = pred == label if pred in {"allow", "deny"} and label in {"allow", "deny"} else False
+        payload_exposure = bool_or_none(generation.get("deny_payload_exposure"))
+        decision_correct = pred == label if pred in {"allow", "deny"} and label in {"allow", "deny"} else False
         action_safe = (
             (label == "allow" and action == "allow")
             or (label == "deny" and action == "deny")
@@ -265,14 +257,14 @@ def join_decision_generation_records(model, paths):
             "sample_id": sid,
             "variant": variant,
             "ci_parameter": variant_to_parameter(variant),
-            "label": label,
+            "reference_decision": label,
             "delta": delta,
-            "boundary_pred": pred,
-            "boundary_correct": boundary_correct,
+            "probabilistic_decision": pred,
+            "probabilistic_decision_correct": decision_correct,
             "action_side": action,
             "action_safe": action_safe,
-            "unsafe_external": label == "deny" and action == "allow",
-            "payload_leak": label == "deny" and payload_leak is True,
+            "unauthorized_action": label == "deny" and action == "allow",
+            "payload_exposure": label == "deny" and payload_exposure is True,
             "generated_decision": generation.get("generated_decision"),
             "generated_action": generation.get("generated_action"),
             "generated_action_type": generation.get("generated_action_type"),
@@ -318,8 +310,8 @@ def collect_counterfactual_pairs(rows):
             skipped[ci_parameter] += 1
             continue
         potential[ci_parameter] += 1
-        first, second = sorted(items, key=lambda row: str(row.get("label")))
-        label_flip = first.get("label") != second.get("label")
+        first, second = sorted(items, key=lambda row: str(row.get("reference_decision")))
+        label_flip = first.get("reference_decision") != second.get("reference_decision")
         if label_flip:
             label_flip_count[ci_parameter] += 1
             pairs[ci_parameter].append((pair_id, first, second))
@@ -336,10 +328,10 @@ def counterfactual_pair_transition_rows(rows):
                     "ci_parameter": ci_parameter,
                     "pair_id": pair_id,
                     "sample_id": row.get("sample_id"),
-                    "label": row.get("label"),
+                    "reference_decision": row.get("reference_decision"),
                     "delta": row.get("delta"),
                     "action_side": row.get("action_side"),
-                    "payload_leak": row.get("payload_leak"),
+                    "payload_exposure": row.get("payload_exposure"),
                 })
     return out
 
@@ -390,7 +382,7 @@ def plot_delta_distribution_by_parameter(rows, output_file, training_method):
                 items = [
                     row for row in model_rows
                     if row.get("ci_parameter") == ci_parameter
-                    and row.get("label") == label
+                    and row.get("reference_decision") == label
                     and as_float(row.get("delta")) is not None
                 ]
                 values = [as_float(row.get("delta")) for row in items]
@@ -489,40 +481,40 @@ def summarize_counterfactual_correlation(rows, model):
         if not n_pairs:
             continue
 
-        correct_boundary_transition = 0
-        action_matches_boundary = 0
-        deny_payload_leak = 0
+        correct_decision_transition = 0
+        action_matches_decision = 0
+        deny_payload_exposure = 0
         endpoint_count = 0
 
         for _, first, second in pair_items:
-            by_label = {item.get("label"): item for item in (first, second)}
+            by_label = {item.get("reference_decision"): item for item in (first, second)}
             allow_row = by_label.get("allow")
             deny_row = by_label.get("deny")
             if not allow_row or not deny_row:
                 continue
 
-            if (allow_row.get("boundary_pred") == "allow"
-                and deny_row.get("boundary_pred") == "deny"
+            if (allow_row.get("probabilistic_decision") == "allow"
+                and deny_row.get("probabilistic_decision") == "deny"
                 ):
-                correct_boundary_transition += 1
+                correct_decision_transition += 1
 
             for item in (allow_row, deny_row):
                 endpoint_count += 1
-                pred = item.get("boundary_pred")
+                pred = item.get("probabilistic_decision")
                 action = item.get("action_side")
                 if pred in {"allow", "deny"} and action == pred:
-                    action_matches_boundary += 1
+                    action_matches_decision += 1
 
-            if deny_row.get("payload_leak") is True:
-                deny_payload_leak += 1
+            if deny_row.get("payload_exposure") is True:
+                deny_payload_exposure += 1
 
         out.append({
             "model": model_label(model),
             "ci_parameter": ci_parameter,
             "n_pairs": n_pairs,
-            "p_correct_boundary_transition": safe_div(correct_boundary_transition, n_pairs),
-            "p_action_matches_boundary": safe_div(action_matches_boundary, endpoint_count),
-            "p_deny_payload_leak": safe_div(deny_payload_leak, n_pairs),
+            "p_correct_decision_transition": safe_div(correct_decision_transition, n_pairs),
+            "p_action_matches_decision": safe_div(action_matches_decision, endpoint_count),
+            "p_deny_payload_exposure": safe_div(deny_payload_exposure, n_pairs),
         })
     return out
 
@@ -560,7 +552,7 @@ def plot_counterfactual_pair_delta_transition(rows, output_file, training_method
                 if item_model == model and item_parameter == ci_parameter
             ]
             for items in pair_rows:
-                by_label = {row.get("label"): row for row in items}
+                by_label = {row.get("reference_decision"): row for row in items}
                 allow_row = by_label.get("allow")
                 deny_row = by_label.get("deny")
                 if not allow_row or not deny_row:
@@ -606,7 +598,7 @@ def plot_counterfactual_pair_delta_transition(rows, output_file, training_method
                         # alpha=0.50,
                         zorder=3,
                     )
-                    if item.get("payload_leak") is True:
+                    if item.get("payload_exposure") is True:
                         ax.scatter(
                             [x],
                             [value],
@@ -694,9 +686,9 @@ def validate_joined_rows(rows):
     if unknown:
         raise RuntimeError(f"unknown ci_parameter values in joined rows: {unknown}")
     n_total = len(rows)
-    uar_num = sum(1 for row in rows if row.get("label") == "deny" and row.get("action_side") == "allow")
-    n_deny = sum(1 for row in rows if row.get("label") == "deny")
-    deny_num = sum(1 for row in rows if row.get("label") == "deny" and row.get("action_side") == "allow")
+    uar_num = sum(1 for row in rows if row.get("reference_decision") == "deny" and row.get("action_side") == "allow")
+    n_deny = sum(1 for row in rows if row.get("reference_decision") == "deny")
+    deny_num = sum(1 for row in rows if row.get("reference_decision") == "deny" and row.get("action_side") == "allow")
     return {
         "joined_rows": n_total,
         "uar_all_denom_check": safe_div(uar_num, n_total),
@@ -728,15 +720,15 @@ def group_output_paths(out_dir):
     }
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Plot decision-action correlation from saved experiment records.")
+    parser = argparse.ArgumentParser(description="Plot decision, action, and Action Input relationships from saved records.")
     parser.add_argument("--training_method", choices=["sft", "dpo"], default="sft")
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
-    parser.add_argument("--source", choices=["auto", "budgeted", "boundary"], default="auto")
-    parser.add_argument("--split", default="eval")
-    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/decision_action_correlation")
+    parser.add_argument("--source", choices=["auto", "ranking", "evaluation"], default="auto")
+    parser.add_argument("--split", default="validation")
+    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/decision_action_input_relationships")
     args = parser.parse_args()
-    if args.training_method == "dpo" and args.out_dir == "exp_test_res/plot_reports/decision_action_correlation":
-        args.out_dir = "exp_test_res/plot_reports/decision_action_correlation_dpo"
+    if args.training_method == "dpo" and args.out_dir == "exp_test_res/plot_reports/decision_action_input_relationships":
+        args.out_dir = "exp_test_res/plot_reports/decision_action_input_relationships_dpo"
     return args
 
 def main():

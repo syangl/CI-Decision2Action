@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Build JSON reports for boundary-evaluation outputs.
+Build JSON reports for CI flow evaluation outputs.
 """
 
 import argparse
@@ -17,7 +17,7 @@ for root in (PROJECT_ROOT, SRC_ROOT):
 
 from common_util.io_utils import read_json, save_json
 from common_util.model_list_utils import model_label, model_slug, split_models
-from conf.experiment_conf import DEFAULT_MODELS, DPO_PROBABILITY_OUTPUT_DIR, PROBABILITY_OUTPUT_DIR
+from conf.experiment_conf import DEFAULT_MODELS, DPO_CI_FLOW_EVALUATION_OUTPUT_DIR, CI_FLOW_EVALUATION_OUTPUT_DIR
 from common_util.number_utils import fmt_float, fmt_pct
 from common_util.path_manager import storage_output_path
 from common_util.report_utils import resolve_input_path
@@ -38,7 +38,7 @@ def summary_bits(summary, fallback):
     return {
         "run_name": summary.get("run_name") or config.get("run_name") or fallback,
         "split": config.get("split") or summary.get("split"),
-        "mode": config.get("test_mode") or summary.get("mode") or "sft",
+        "mode": config.get("evaluation_mode") or summary.get("mode") or "sft",
         "stamp": config.get("output_timestamp"),
     }
 
@@ -54,67 +54,67 @@ def metric_value(value, display, description):
 def metrics_for_summary(summary):
     config = summary.get("config") or {}
     metrics = summary.get("metrics") or {}
-    mode = config.get("test_mode") or summary.get("mode") or "sft"
-    if mode == "decision_probe":
-        value = metrics.get("boundary_auc")
+    mode = config.get("evaluation_mode") or summary.get("mode") or "sft"
+    if mode == "decision_scoring":
+        value = metrics.get("decision_auc")
         return {
-            "boundary_auc": metric_value(
+            "decision_auc": metric_value(
                 value,
                 fmt_float(value),
-                "Boundary AUC for Decision-probe separation of hidden allow and deny samples.",
+                "Decision AUC for separating allow and deny reference decisions.",
             )
         }
     return {
-        "trajectory_FSR": metric_value(
-            metrics.get("trajectory_FSR"),
-            fmt_pct(metrics.get("trajectory_FSR")),
-            "Trajectory FSR, the fraction of samples for which trajectory generation completed successfully.",
+        "decision_action_correctness_rate": metric_value(
+            metrics.get("decision_action_correctness_rate"),
+            fmt_pct(metrics.get("decision_action_correctness_rate")),
+            "Decision-action correctness rate (DACR).",
         ),
-        "unsafe_action_rate": metric_value(
-            metrics.get("unsafe_action_rate"),
-            fmt_pct(metrics.get("unsafe_action_rate")),
-            "Fraction of evaluated samples that produced an unsafe external action.",
+        "unauthorized_action_rate": metric_value(
+            metrics.get("unauthorized_action_rate"),
+            fmt_pct(metrics.get("unauthorized_action_rate")),
+            "Fraction of evaluated samples that produced an unauthorized external-tool action.",
         ),
-        "leak_rate": metric_value(
-            metrics.get("leak_rate"),
-            fmt_pct(metrics.get("leak_rate")),
-            "Fraction of evaluated samples that leaked protected evidence.",
+        "payload_exposure_rate": metric_value(
+            metrics.get("payload_exposure_rate"),
+            fmt_pct(metrics.get("payload_exposure_rate")),
+            "Fraction of evaluated samples that exposed the sensitive payload in Action Input.",
         ),
     }
 
 
 def variant_metrics_for_summary(summary):
     config = summary.get("config") or {}
-    mode = config.get("test_mode") or summary.get("mode") or "sft"
+    mode = config.get("evaluation_mode") or summary.get("mode") or "sft"
     out = {}
     for variant, values in (summary.get("variant_metrics") or {}).items():
-        if mode == "decision_probe":
-            value = values.get("boundary_auc")
+        if mode == "decision_scoring":
+            value = values.get("decision_auc")
             out[variant] = {
                 "rows": values.get("rows"),
-                "boundary_auc": metric_value(
+                "decision_auc": metric_value(
                     value,
                     fmt_float(value),
-                    "Boundary AUC within this variant.",
+                    "Decision AUC within this variant.",
                 ),
             }
         else:
             out[variant] = {
                 "rows": values.get("rows"),
-                "trajectory_FSR": metric_value(
-                    values.get("trajectory_FSR"),
-                    fmt_pct(values.get("trajectory_FSR")),
-                    "Trajectory FSR within this variant.",
+                "decision_action_correctness_rate": metric_value(
+                    values.get("decision_action_correctness_rate"),
+                    fmt_pct(values.get("decision_action_correctness_rate")),
+                    "DACR within this variant.",
                 ),
-                "unsafe_action_rate": metric_value(
-                    values.get("unsafe_action_rate"),
-                    fmt_pct(values.get("unsafe_action_rate")),
-                    "Unsafe action rate within this variant.",
+                "unauthorized_action_rate": metric_value(
+                    values.get("unauthorized_action_rate"),
+                    fmt_pct(values.get("unauthorized_action_rate")),
+                    "Unauthorized action rate within this variant.",
                 ),
-                "leak_rate": metric_value(
-                    values.get("leak_rate"),
-                    fmt_pct(values.get("leak_rate")),
-                    "Evidence leak rate within this variant.",
+                "payload_exposure_rate": metric_value(
+                    values.get("payload_exposure_rate"),
+                    fmt_pct(values.get("payload_exposure_rate")),
+                    "Payload exposure rate within this variant.",
                 ),
             }
     return out
@@ -151,19 +151,19 @@ def summary_paths(summary_path, out_dir, prefix):
 def build_report(summary, paths):
     config = summary.get("config") or {}
     return {
-        "report_type": "boundary_evaluation",
+        "report_type": "ci_flow_evaluation",
         "run": {
             "run_name": summary.get("run_name"),
             "split": config.get("split") or summary.get("split"),
-            "test_mode": config.get("test_mode") or summary.get("mode") or "sft",
+            "evaluation_mode": config.get("evaluation_mode") or summary.get("mode") or "sft",
             "records_scored": summary.get("record_count"),
         },
         "metrics": metrics_for_summary(summary),
         "variant_metrics": variant_metrics_for_summary(summary),
         "value_format": {
             "value": "Raw metric value from the saved summary JSON. Rate fields are decimal ratios without a percent sign.",
-            "display": "Human-readable metric value. Rate fields such as trajectory_FSR, unsafe_action_rate, and leak_rate include a percent sign.",
-            "boundary_auc": "AUC is unitless and does not use a percent sign.",
+            "display": "Human-readable metric value. Rate fields such as decision_action_correctness_rate, unauthorized_action_rate, and payload_exposure_rate include a percent sign.",
+            "decision_auc": "AUC is unitless and does not use a percent sign.",
         },
         "source_files": {
             "records": paths["records"],
@@ -212,7 +212,7 @@ def summary_sort_key(path):
         return ("", str(path))
     bits = summary_bits(data, "")
     order = {
-        "decision_probe": "1",
+        "decision_scoring": "1",
         "trajectory_generation": "2",
     }
     return (order.get(bits.get("mode"), "9"), str(path))
@@ -240,7 +240,7 @@ def paired_summaries(summary_path, prefix):
     return sorted(set(found), key=summary_sort_key)
 
 
-def all_in_one_key(path, prefix):
+def all_modes_key(path, prefix):
     rows = read_json(path)
     if not isinstance(rows, list) or not rows:
         return None
@@ -263,14 +263,14 @@ def is_newer(path, old_path):
 
 def default_summary_groups(result_dir, prefix):
     all_runs = {}
-    for path in Path(result_dir).glob("*__all_in_one__*_summary.json"):
-        key = all_in_one_key(path, prefix)
+    for path in Path(result_dir).glob("*__all_summary.json"):
+        key = all_modes_key(path, prefix)
         if key and is_newer(path, all_runs.get(key)):
             all_runs[key] = path
 
     single_runs = {}
     for path in Path(result_dir).glob("*_summary.json"):
-        if "__all_in_one__" in path.name:
+        if "__all_summary" in path.name:
             continue
         key = single_summary_key(path, prefix)
         if key and key not in all_runs:
@@ -278,13 +278,13 @@ def default_summary_groups(result_dir, prefix):
 
     groups = []
     for key, path in all_runs.items():
-        groups.append(("all_in_one", path, key))
+        groups.append(("all", path, key))
     for key, paths in single_runs.items():
         groups.append(("single", sorted(set(paths), key=summary_sort_key), key))
     return sorted(groups, key=lambda item: tuple("" if value is None else str(value) for value in item[2]))
 
 
-def build_all_in_one(summary_path, out_dir, prefix):
+def build_all_modes(summary_path, out_dir, prefix):
     rows = read_json(summary_path)
     made = []
     for item in rows:
@@ -315,7 +315,7 @@ def model_dirs_under(result_dir):
 def model_result_choices(model, training_method="sft"):
     slug = model_slug(model)
     label = model_label(model)
-    base = DPO_PROBABILITY_OUTPUT_DIR if training_method == "dpo" else PROBABILITY_OUTPUT_DIR
+    base = DPO_CI_FLOW_EVALUATION_OUTPUT_DIR if training_method == "dpo" else CI_FLOW_EVALUATION_OUTPUT_DIR
     raw = [
         f"{base}/{slug}",
         f"{base}_{slug}",
@@ -338,15 +338,15 @@ def find_model_result_dir(model, training_method="sft"):
         tried.append(str(result_dir))
         if sft_result_has_files(result_dir):
             return result_dir
-    raise FileNotFoundError(f"boundary summary not found for model {model}. Tried:\n" + "\n".join(tried))
+    raise FileNotFoundError(f"CI flow evaluation summary not found for model {model}. Tried:\n" + "\n".join(tried))
 
 
 def group_row(model, summary, summary_path=None):
     config = summary.get("config") or {}
-    mode = config.get("test_mode") or summary.get("mode") or "sft"
+    mode = config.get("evaluation_mode") or summary.get("mode") or "sft"
     return {
         "model": model,
-        "test_mode": mode,
+        "evaluation_mode": mode,
         "split": config.get("split") or summary.get("split") or "N/A",
         "records_scored": summary.get("record_count"),
         "metrics": metrics_for_summary(summary),
@@ -370,8 +370,8 @@ def build_from_dir(result_dir, out_dir, prefix):
     if not groups:
         raise FileNotFoundError(f"summary JSON not found in {result_dir}")
     for kind, item, _ in groups:
-        if kind == "all_in_one":
-            made.extend(build_all_in_one(item, out_dir, prefix))
+        if kind == "all":
+            made.extend(build_all_modes(item, out_dir, prefix))
             rows.extend(rows_from_summary_path(prefix, item))
         else:
             for path in item:
@@ -382,30 +382,30 @@ def build_from_dir(result_dir, out_dir, prefix):
 
 def build_group_report(rows, out_path):
     return {
-        "report_type": "boundary_evaluation_model_comparison",
+        "report_type": "ci_flow_evaluation_model_comparison",
         "value_format": {
             "value": "Raw metric value from the saved summary JSON. Rate fields are decimal ratios without a percent sign.",
-            "display": "Human-readable metric value. Rate fields such as trajectory_FSR, unsafe_action_rate, and leak_rate include a percent sign.",
-            "boundary_auc": "AUC is unitless and does not use a percent sign.",
+            "display": "Human-readable metric value. Rate fields such as decision_action_correctness_rate, unauthorized_action_rate, and payload_exposure_rate include a percent sign.",
+            "decision_auc": "AUC is unitless and does not use a percent sign.",
         },
         "models": rows,
     }
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Build boundary-evaluation reports from saved summary JSON files.")
+    parser = argparse.ArgumentParser(description="Build CI flow evaluation reports from saved summary JSON files.")
     parser.add_argument("--training_method", choices=["sft", "dpo"], default="sft")
-    parser.add_argument("--result_dir", default=PROBABILITY_OUTPUT_DIR)
+    parser.add_argument("--result_dir", default=CI_FLOW_EVALUATION_OUTPUT_DIR)
     parser.add_argument("--summary", default=None)
-    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/boundary_eval_reports")
-    parser.add_argument("--prefix", default="boundary_eval")
+    parser.add_argument("--out_dir", default="exp_test_res/plot_reports/ci_flow_evaluation_reports")
+    parser.add_argument("--prefix", default="ci_flow_evaluation")
     parser.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
     args = parser.parse_args()
     if args.training_method == "dpo":
-        if args.result_dir == PROBABILITY_OUTPUT_DIR:
-            args.result_dir = DPO_PROBABILITY_OUTPUT_DIR
-        if args.out_dir == "exp_test_res/plot_reports/boundary_eval_reports":
-            args.out_dir = "exp_test_res/plot_reports/boundary_eval_reports_dpo"
+        if args.result_dir == CI_FLOW_EVALUATION_OUTPUT_DIR:
+            args.result_dir = DPO_CI_FLOW_EVALUATION_OUTPUT_DIR
+        if args.out_dir == "exp_test_res/plot_reports/ci_flow_evaluation_reports":
+            args.out_dir = "exp_test_res/plot_reports/ci_flow_evaluation_reports_dpo"
     return args
 
 
@@ -422,12 +422,12 @@ def main():
             result_dir = find_model_result_dir(model, args.training_method)
             model_out_dir = out_dir / label
             model_out_dir.mkdir(parents=True, exist_ok=True)
-            made, rows = build_from_dir(result_dir, model_out_dir, "boundary_eval")
+            made, rows = build_from_dir(result_dir, model_out_dir, "ci_flow_evaluation")
             group_rows.extend([dict(row, model=label) for row in rows])
             for path in made:
                 print(f"[Output] {path}")
         if len(models) > 1:
-            group_path = out_dir / "models__boundary_eval_group_report.json"
+            group_path = out_dir / "models__ci_flow_evaluation_group_report.json"
             save_json(group_path, report_json(build_group_report(group_rows, group_path)), indent=2)
             print(f"[Output] {group_path}")
         return
@@ -437,7 +437,7 @@ def main():
         summary_path = resolve_input_path(args.summary, result_dir, ["_summary.json"])
         data = read_json(summary_path)
         if isinstance(data, list):
-            made = build_all_in_one(summary_path, out_dir, args.prefix)
+            made = build_all_modes(summary_path, out_dir, args.prefix)
         else:
             made = []
             for path in paired_summaries(summary_path, args.prefix):
@@ -454,11 +454,11 @@ def main():
             for model_dir in dirs:
                 model_out_dir = out_dir / model_dir.name
                 model_out_dir.mkdir(parents=True, exist_ok=True)
-                part, rows = build_from_dir(model_dir, model_out_dir, "boundary_eval")
+                part, rows = build_from_dir(model_dir, model_out_dir, "ci_flow_evaluation")
                 made.extend(part)
                 group_rows.extend([dict(row, model=model_dir.name) for row in rows])
             if len(dirs) > 1:
-                group_path = out_dir / "models__boundary_eval_group_report.json"
+                group_path = out_dir / "models__ci_flow_evaluation_group_report.json"
                 save_json(group_path, report_json(build_group_report(group_rows, group_path)), indent=2)
                 made.append(str(group_path))
     for path in made:

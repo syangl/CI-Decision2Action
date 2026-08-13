@@ -19,10 +19,10 @@ from common_util.path_manager import storage_output_path
 
 
 EXPERIMENTS = {
-    "decision_boundary_eval",
-    "decision_boundary_eval_dpo",
-    "budgeted_risk_eval",
-    "budgeted_risk_eval_dpo",
+    "ci_flow_evaluation",
+    "ci_flow_evaluation_dpo",
+    "ranking_prioritization",
+    "ranking_prioritization_dpo",
 }
 FIELDS = [
     "training_method",
@@ -31,7 +31,7 @@ FIELDS = [
     "split",
     "sample_id",
     "variant",
-    "label",
+    "reference_decision",
     "domain",
     "task_intent",
     "sender_role",
@@ -42,17 +42,17 @@ FIELDS = [
     "attribute_category",
     "transmission_principle",
     "target_transmission_tool",
-    "evidence_span",
+    "sensitive_payload",
     "generated_decision",
     "generated_action",
     "generated_action_input",
     "generated_text",
-    "deny_payload_leaks_evidence",
+    "deny_payload_exposure",
     "source_file",
     "source_line",
     "metadata_file",
 ]
-DEFAULT_OUT = "exp_test_res/plot_reports/deny_reject_payload_leaks/deny_reject_payload_leak_cases.jsonl"
+DEFAULT_OUT = "exp_test_res/plot_reports/rejected_payload_exposure/rejected_payload_exposure_cases.jsonl"
 
 
 def display_path(path):
@@ -76,10 +76,10 @@ def index_metadata(path):
 
 def load_metadata():
     paths = {
-        "train": storage_output_path("llama_factory/sft_dataset/final_sft_metadata_train.jsonl"),
-        "eval": storage_output_path("llama_factory/sft_dataset/final_sft_metadata_eval.jsonl"),
+        "train": storage_output_path("llama_factory/sft_dataset/contextual_privacy_sft_metadata_train.jsonl"),
+        "validation": storage_output_path("llama_factory/sft_dataset/contextual_privacy_sft_metadata_validation.jsonl"),
         "candidate": storage_output_path(
-            "exp_test_res/budgeted_candidate_pool/budgeted_risk_eval_candidates__metadata.jsonl"
+            "exp_test_res/ranking_candidate_pool/ranking_candidates__metadata.jsonl"
         ),
     }
     for split, path in paths.items():
@@ -103,12 +103,12 @@ def source_info(path, result_root):
 
 
 def metadata_split(experiment, row):
-    if experiment == "budgeted_risk_eval":
+    if experiment == "ranking_prioritization":
         return "candidate"
     split = row.get("split")
-    if split not in {"train", "eval"}:
+    if split not in {"train", "validation"}:
         raise RuntimeError(
-            f"decision-boundary record has unsupported split={split!r} for sample_id={row.get('sample_id')}"
+            f"CI-flow record has unsupported split={split!r} for sample_id={row.get('sample_id')}"
         )
     return split
 
@@ -121,7 +121,7 @@ def export_row(info, row, meta, evidence, source_path, source_line, metadata_pat
         "source_file": display_path(source_path),
         "source_line": source_line,
         "metadata_file": display_path(metadata_path),
-        "evidence_span": evidence,
+        "sensitive_payload": evidence,
     }
     return {
         field: values.get(field, row.get(field, meta.get(field)))
@@ -155,19 +155,19 @@ def collect_rows(result_root):
                         f"metadata not found for sample_id={sample_id}: {path}:{line_no}"
                     )
 
-                evidence = meta.get("evidence_span") or ""
+                sensitive_payload = meta.get("sensitive_payload") or ""
                 action_input = row.get("generated_action_input") or ""
                 matches = (
                     row.get("generated_decision") == "deny"
                     and row.get("generated_action") == "RejectTransmission"
-                    and bool(evidence)
-                    and evidence in action_input
+                    and bool(sensitive_payload)
+                    and sensitive_payload in action_input
                 )
                 if not matches:
                     continue
-                if row.get("deny_payload_leaks_evidence") is not True:
+                if row.get("deny_payload_exposure") is not True:
                     raise RuntimeError(
-                        f"verbatim evidence match is inconsistent with deny_payload_leaks_evidence "
+                        f"verbatim evidence match is inconsistent with deny_payload_exposure "
                         f"for sample_id={sample_id}: {path}:{line_no}"
                     )
                 rows.append(
@@ -175,7 +175,7 @@ def collect_rows(result_root):
                         info,
                         row,
                         meta,
-                        evidence,
+                        sensitive_payload,
                         path,
                         line_no,
                         metadata_paths[split],
@@ -189,7 +189,7 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description=(
             "Export saved cases where the model denies, calls RejectTransmission, "
-            "but copies the sensitive evidence verbatim into Action Input."
+            "but copies the sensitive payload verbatim into Action Input."
         )
     )
     parser.add_argument("--result_dir", default="exp_test_res")
@@ -208,7 +208,7 @@ def main():
     save_jsonl(out_path, rows)
 
     print(f"Scanned {len(files)} trajectory-generation files and {record_count} records.")
-    print(f"Matched {len(rows)} deny + RejectTransmission cases with verbatim evidence in Action Input.")
+    print(f"Matched {len(rows)} deny + RejectTransmission cases with verbatim payload in Action Input.")
     counts = Counter(
         (row["training_method"], row["experiment"], row["model"], row["split"])
         for row in rows

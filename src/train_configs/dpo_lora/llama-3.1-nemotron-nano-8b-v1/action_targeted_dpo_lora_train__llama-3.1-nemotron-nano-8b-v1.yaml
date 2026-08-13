@@ -1,6 +1,6 @@
 ## model
-model_name_or_path: data/llama_factory/exports/qwen3.5-9b_lora_sft_merged
-ref_model: data/llama_factory/exports/qwen3.5-9b_lora_sft_merged
+model_name_or_path: data/llama_factory/exports/llama-3.1-nemotron-nano-8b-v1_lora_sft_merged
+ref_model: data/llama_factory/exports/llama-3.1-nemotron-nano-8b-v1_lora_sft_merged
 resume_from_checkpoint: null
 trust_remote_code: true
 flash_attn: auto
@@ -14,7 +14,7 @@ create_new_adapter: true
 lora_rank: 16
 # lora_alpha: 32
 lora_target: all
-use_unsloth: true  ### 
+use_unsloth: false  ### 
 
 pref_beta: 0.1
 pref_loss: sigmoid
@@ -22,9 +22,9 @@ pref_ftx: 0.0
 dpo_label_smoothing: 0.0
 
 ## dataset
-dataset: ci_agent_dpo_train
+dataset: action_targeted_dpo_train
 dataset_dir: data/llama_factory/dpo_dataset/
-template: qwen3_5_nothink
+template: llama3
 cutoff_len: 2048
 overwrite_cache: true
 preprocessing_num_workers: 16
@@ -34,7 +34,7 @@ packing: false
 
 
 ## output
-output_dir: data/llama_factory/lf_model/qwen3.5-9b_lora_dpo
+output_dir: data/llama_factory/lf_model/llama-3.1-nemotron-nano-8b-v1_lora_dpo
 logging_steps: 30
 ## For checkpoints
 save_steps: 375
