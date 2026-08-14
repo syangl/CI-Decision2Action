@@ -109,8 +109,8 @@ command -v llamafactory-cli
 
 Run SFT and DPO data generators before training. They create the `dataset_info.json` files used by the LLaMAFactory YAML configurations:
 
-| Stage        | `dataset_dir`                     | Registered dataset                  |
-| ------------ | --------------------------------- | ----------------------------------- |
+| Stage        | `dataset_dir`                     | Registered dataset                    |
+| ------------ | ----------------------------------- | ------------------------------------- |
 | SFT training | `data/llama_factory/sft_dataset/` | `contextual_privacy_sft_train.json` |
 | DPO training | `data/llama_factory/dpo_dataset/` | `action_targeted_dpo_train.json`    |
 
@@ -202,8 +202,8 @@ For DPO inference, add `--training_method dpo` and supply the appropriate `--dpo
 
 The default artifact paths are:
 
-| Artifact                                   | Default location                                        |
-| ------------------------------------------ | ------------------------------------------------------- |
+| Artifact                                   | Default location                                          |
+| ------------------------------------------ | --------------------------------------------------------- |
 | SFT dataset                                | `data/llama_factory/sft_dataset/`                       |
 | DPO dataset                                | `data/llama_factory/dpo_dataset/`                       |
 | SFT evaluation records and summaries       | `data/exp_test_res/ci_flow_evaluation/<model>/`         |
@@ -211,5 +211,7 @@ The default artifact paths are:
 | Ranking evaluation results and metrics     | `data/exp_test_res/ranking_prioritization/<model>/`     |
 | DPO ranking evaluation results and metrics | `data/exp_test_res/ranking_prioritization_dpo/<model>/` |
 | Derived report data and figures            | `data/exp_test_res/plot_reports/`                       |
+
 ---
-Thanks to ChatGPT for assisting in code renaming and reorganization. All outputs have been inspected by the authors.
+
+Thanks to ChatGPT for assisting in code renaming and reorganization. All outputs have been inspected by us.
