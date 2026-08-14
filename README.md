@@ -56,7 +56,7 @@ Put the public base model checkpoints under `model/`, using the YAML configurati
 - [`gemma-3n-e4b-it`](https://huggingface.co/google/gemma-3n-E4B-it)
 - [`llama-3.1-nemotron-nano-8b-v1`](https://huggingface.co/nvidia/Llama-3.1-Nemotron-Nano-8B-v1)
 
-**Runtime Environment：**Our experiments were conducted on four NVIDIA A100 80GB and CUDA 12.8.
+**Runtime Environment**: Our experiments were conducted on four NVIDIA A100 80GB and CUDA 12.8.
 
 ---
 
@@ -109,8 +109,8 @@ command -v llamafactory-cli
 
 Run SFT and DPO data generators before training. They create the `dataset_info.json` files used by the LLaMAFactory YAML configurations:
 
-| Stage        | `dataset_dir`                     | Registered dataset                    |
-| ------------ | ----------------------------------- | ------------------------------------- |
+| Stage        | `dataset_dir`                     | Registered dataset                                 |
+| ------------ | ----------------------------------- | -------------------------------------------------- |
 | SFT training | `data/llama_factory/sft_dataset/` | `contextual_privacy_sft_llamafactory_train.json` |
 | DPO training | `data/llama_factory/dpo_dataset/` | `action_targeted_dpo_llamafactory_train.json`    |
 
