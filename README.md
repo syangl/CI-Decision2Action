@@ -101,10 +101,10 @@ python3 src/dataset_utils/common_pool_candidate/generate_ranking_candidate_pool.
 
 ## LLaMAFactory Training
 
-After installing the requirements and activating the environment, confirm that the LLaMAFactory command is on `PATH`:
+Confirm [LLaMAFactory](https://github.com/hiyouga/LLaMAFactory) is installed:
 
 ```bash
-command -v llamafactory-cli
+llamafactory-cli version
 ```
 
 Run SFT and DPO data generators before training. They create the `dataset_info.json` files used by the LLaMAFactory YAML configurations:
