@@ -580,14 +580,14 @@ def run(args):
         generation_time,
     )
     save_text(outputs["quality_report"], report)
-    output_section = False
-    for line in report.splitlines(keepends=True):
-        if line.rstrip() == "Output files:":
-            output_section = True
-        if output_section and line.startswith("+ "):
-            line = f"[Output] {line}"
-        print(line, end="")
-    print(f"Quality report file SHA-256: {sha256_file(outputs['quality_report'])}")
+    # output_section = False
+    # for line in report.splitlines(keepends=True):
+    #     if line.rstrip() == "Output files:":
+    #         output_section = True
+    #     if output_section and line.startswith("+ "):
+    #         line = f"[Output] {line}"
+    #     print(line, end="")
+    # print(f"Quality report file SHA-256: {sha256_file(outputs['quality_report'])}")
     return payload, outputs
 
 

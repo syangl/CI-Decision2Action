@@ -1014,7 +1014,7 @@ def main():
     args = parse_args()
     payload = build_outputs(args)
     paths = save_outputs(args, payload)
-    print_quality_report(paths["quality_report"])
+    # print_quality_report(paths["quality_report"])
 
 
 if __name__ == "__main__":
