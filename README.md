@@ -111,8 +111,8 @@ Run SFT and DPO data generators before training. They create the `dataset_info.j
 
 | Stage        | `dataset_dir`                     | Registered dataset                    |
 | ------------ | ----------------------------------- | ------------------------------------- |
-| SFT training | `data/llama_factory/sft_dataset/` | `contextual_privacy_sft_train.json` |
-| DPO training | `data/llama_factory/dpo_dataset/` | `action_targeted_dpo_train.json`    |
+| SFT training | `data/llama_factory/sft_dataset/` | `contextual_privacy_sft_llamafactory_train.json` |
+| DPO training | `data/llama_factory/dpo_dataset/` | `action_targeted_dpo_llamafactory_train.json`    |
 
 ### 1. Structured SFT with LoRA
 
