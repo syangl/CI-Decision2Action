@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-# This evaluates robustness to unseen prompt templates. Each sample uses one of three aligned templates to
-# rewrite four prompt components:
+# This evaluates robustness to unseen prompt templates. Each sample uses one of three aligned templates to rewrite four prompt components:
 # 1. Reframe the system instruction while keeping the Decision, Action, and Action Input schema.
 # 2. Paraphrase the user request without changing its sender, task, recipient, subject, attribute, or purpose.
 # 3. Paraphrase the neutral retrieval and decision thoughts.

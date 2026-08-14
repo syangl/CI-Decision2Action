@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Plot CI-Delta Ranking prioritization results from saved evaluation files."""
+"""
+Plot CI-Delta Ranking prioritization results from saved evaluation files.
+"""
 
 import argparse
 import sys

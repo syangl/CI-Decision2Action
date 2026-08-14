@@ -4,8 +4,7 @@
 Run the ranking prioritization evaluation.
 
 The pipeline scores the hold-out candidate pool, selects candidates under each
-budget, and reuses saved model inference records whenever matching cache files
-already exist.
+budget.
 """
 
 import copy

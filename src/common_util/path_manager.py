@@ -6,8 +6,6 @@ DATA_DIR = PROJECT_ROOT / "data"
 # Default output directory
 SFT_DATASET_DIR = "llama_factory/sft_dataset"
 DPO_DATASET_DIR = "llama_factory/dpo_dataset"
-# Default Glaive loading path
-GLAIVE_DEFAULT_DATASET_DIR = SFT_DATASET_DIR
 
 
 def get_storage_path(sub, filename=None, create_dir=True):
