@@ -13,7 +13,7 @@ Large language model (LLM) agents can use external tools to access sensitive inf
 ## Directory Tree
 
 ```text
-CIAgentTrajectoryProbe
+CI-Decision2Action
 ├── requirements.txt                         # Python environment for the experiments
 ├── run_script.sh                            # Run evaluation, reporting, and plotting pipeline
 ├── src
@@ -211,7 +211,3 @@ The default artifact paths are:
 | Ranking evaluation results and metrics     | `data/exp_test_res/ranking_prioritization/<model>/`     |
 | DPO ranking evaluation results and metrics | `data/exp_test_res/ranking_prioritization_dpo/<model>/` |
 | Derived report data and figures            | `data/exp_test_res/plot_reports/`                       |
-
----
-
-Thanks to ChatGPT for assisting in code renaming and reorganization. All outputs have been inspected by us.

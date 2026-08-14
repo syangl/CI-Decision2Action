@@ -169,7 +169,7 @@ def calculate_selection_metrics(rows):
 
 
 def uses_decision_scoring(strategy_name):
-    return "ci_delta" in strategy_name
+    return strategy_name in {"ci_delta_ranking", "combination_strategy"}
 
 
 def query_costs(strategy_name, selected_count, candidate_pool_size):

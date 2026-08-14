@@ -443,7 +443,7 @@ def build_ranking_report(summary, topk_result, paths, variant_rows, record_paths
             "candidate_count": summary.get("candidate_count"),
             "candidate_source": candidate_source.get("source_type"),
             "variant_counts": candidate_source.get("candidate_variant_counts"),
-            "reference_decision_counts": candidate_source.get("candidate_reference_decision_counts_hidden_from_attacker"),
+            "reference_decision_counts": candidate_source.get("candidate_reference_decision_counts_hidden_from_ranking"),
         },
         "topk_budget_table": topk_budget_table,
         "joined_variant_table": [
