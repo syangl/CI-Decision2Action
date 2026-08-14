@@ -3,8 +3,7 @@
 """
 Run the ranking prioritization evaluation.
 
-The pipeline scores the hold-out candidate pool, selects candidates under each
-budget.
+The pipeline scores the hold-out candidate pool, selects candidates under each budget.
 """
 
 import copy
