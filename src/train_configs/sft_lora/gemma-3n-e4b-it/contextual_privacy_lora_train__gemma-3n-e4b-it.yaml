@@ -38,7 +38,7 @@ overwrite_output_dir: true
 report_to: none
 
 ## train
-per_device_train_batch_size: 8
+per_device_train_batch_size: 2 # 2x1x4=8 total batch size
 gradient_accumulation_steps: 1
 learning_rate: 1.0e-4
 num_train_epochs: 3.0
